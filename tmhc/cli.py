@@ -36,7 +36,7 @@ product: Standard Endpoint Protection
 quarter: Q4 2026
 check_date: 2026-10-07        # day of the Teams session (YYYY-MM-DD)
 report_date: 2026-10-28       # printed on the cover (YYYY-MM-DD)
-prepared_by: Your Name
+prepared_by: Lakshit
 approved_by: Approver Name
 latest_agent_build: ""        # Trend's current Apex One agent build, e.g. 14.0.20958
 account_owner: Account Owner

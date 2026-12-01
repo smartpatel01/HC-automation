@@ -2,8 +2,8 @@
 # ---------------------------------------------------------------------------
 # Install the health-check report generator on Ubuntu 22.04 / 24.04.
 #
-#   git clone https://github.com/Bogan1011/automated-report.git
-#   cd automated-report
+#   git clone https://github.com/smartpatel01/HC-automation.git
+#   cd HC-automation
 #   ./deploy/install.sh              # OCR reader, watch folder, upload website, services
 #   ./deploy/install.sh --port=8090  # website port (default 8090; next free port if taken)
 #   ./deploy/install.sh --no-web     # no website, watch folder only

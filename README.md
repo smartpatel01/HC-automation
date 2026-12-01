@@ -65,8 +65,8 @@ readable label or control (and anything not in the screenshots) show as
 Tested on Ubuntu 24.04 with 2 vCPU / 8 GB RAM.
 
 ```bash
-git clone https://github.com/Bogan1011/automated-report.git
-cd automated-report
+git clone https://github.com/smartpatel01/HC-automation.git
+cd HC-automation
 ./deploy/install.sh
 ```
 
@@ -133,7 +133,7 @@ PBKDF2-hashed passwords; traffic is plain HTTP inside the LAN.
 | Settings file | `config.yaml` in the data folder (the website edits it) |
 | Client folders | `inbox/<Client>/<Product> <Quarter>/` in the data folder (`output/` holds the report and presentation) |
 | Live log | `journalctl -u tmhc-web -u tmhc-watch -f` |
-| Update | `cd ~/automated-report && git pull && ./deploy/install.sh` |
+| Update | `cd ~/HC-automation && git pull && ./deploy/install.sh` |
 | Without the website | copy files into `~/healthcheck/inbox/<Client>/` (Samba or WinSCP) - they are moved into a `<Product> <Quarter>` sub-folder and built |
 
 **Optional local AI (`--with-ai`).** Installs Ollama with `qwen2.5vl:3b`
@@ -289,7 +289,7 @@ just asked about every missing field.
   detections section, so it has its own wrapper around `make_template.py`:
   ```bash
   python tools/make_cecp_template.py Finished_CECP_Report.docx tmhc/render/templates/cecp_report_template.docx \
-      --client "Client Name Limited" --owner "Account Owner" --by "Analyst" --quarter "Q4 2026" \
+      --client "Client Name Limited" --owner "Account Owner" --by "Lakshit" --quarter "Q4 2026" \
       --report-date 18/11/2026 --check-date "27 Oct 2026" --period-from "01 Sept 2026" --period-to "30 Sept 2026" \
       --forbid clientdomain --forbid someuser
   python tools/make_pptx_template.py Finished_CECP_Deck.pptx tmhc/render/templates/cecp_efficacy_template.pptx \

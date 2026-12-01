@@ -3,7 +3,7 @@
     python tools/make_cecp_template.py FINISHED_CECP_REPORT.docx \
         tmhc/render/templates/cecp_report_template.docx \
         --client "Acme Corporation Limited" --owner "Account Owner Name" \
-        --by "Analyst Name" --quarter "Q4 2026" --report-date 18/11/2026 \
+        --by "Lakshit" --quarter "Q4 2026" --report-date 18/11/2026 \
         --check-date "27 Oct 2026" --period-from "01 Sept 2026" --period-to "30 Sept 2026" \
         --forbid acme --forbid analyst
 

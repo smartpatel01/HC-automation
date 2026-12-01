@@ -61,7 +61,7 @@ settle_seconds: 30        # wait until files have not changed for this long
 # which you can edit afterwards).
 defaults:
   product: Standard Endpoint Protection
-  prepared_by: Your Name
+  prepared_by: Lakshit
   approved_by: Approver Name
   account_owner: Account Owner
   location: Remotely
