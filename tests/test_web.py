@@ -213,3 +213,24 @@ def test_delete_report_and_client(site):
     _new(client, "Echo Ltd", quarter="Q4 2026")
     r = client.post("/r/Echo%20Ltd/SEP%20Q4%202026/delete", follow_redirects=False)
     assert r.headers["location"] == "/clients" and not (inbox / "Echo Ltd").exists()
+
+
+def test_cecp_service_tables_page_and_google_option(site):
+    client, cfg_path, inbox = site
+    _login(client)
+    r = client.get("/cecp/services")
+    assert r.status_code == 200
+    for label in ("Exchange Online", "SharePoint Online", "OneDrive", "Microsoft Teams", "Gmail",
+                  "Gmail Inline", "Google Drive"):
+        assert label in r.text
+    assert 'id="svc-gm"' in r.text and "Trend recommended" in r.text
+    assert "Google services in use" in client.get("/new?product=CECP").text
+
+
+def test_profile_keeps_ticked_google_services():
+    prof = webapp._profile_from_form({"client_name": "Acme", "product": "CECP", "svc_gm": "1", "svc_gdr": "1"},
+                                     {"defaults": {}}, {})
+    assert prof["options"]["services"] == ["gm", "gdr"]
+    sep = webapp._profile_from_form({"client_name": "Acme", "product": "SEP", "latest_agent_build": "14.0.1"},
+                                    {"defaults": {}}, {})
+    assert "services" not in sep["options"]

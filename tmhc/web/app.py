@@ -32,7 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .. import checklist as cl
-from ..engine.evaluate import load_rules
+from ..engine.evaluate import load_rules, optional_services
 from ..sources import screenshots
 from ..cli import make_checklist
 from ..watch import (DEFAULT_CONFIG, GO_FILE, _load_state, _save_state, client_status, find_evidence, iter_clients, iter_jobs,
@@ -59,6 +59,41 @@ BUILD_FIELDS = {
             ("latest_dsa_linux", "Latest Linux agent build", "20.0.3.28120")],
     "CECP": [],                     # SaaS - no agents
 }
+
+
+# CECP services, in the order of the service-table page: id -> (button label, group)
+CECP_SERVICES = OrderedDict([
+    ("exo", ("Exchange Online", "Exchange / Microsoft Service")),
+    ("spo", ("SharePoint Online", "Exchange / Microsoft Service")),
+    ("odb", ("OneDrive", "Exchange / Microsoft Service")),
+    ("teams", ("Microsoft Teams", "Exchange / Microsoft Service")),
+    ("gm", ("Gmail", "Gmail / Google Workspace")),
+    ("gmi", ("Gmail Inline \u2013 Inbound", "Gmail / Google Workspace")),
+    ("gmo", ("Gmail Inline \u2013 Outbound", "Gmail / Google Workspace")),
+    ("gdr", ("Google Drive", "Gmail / Google Workspace")),
+])
+
+
+def service_tables() -> list[dict]:
+    """One table per CECP service - what Trend recommends - straight from the rule pack."""
+    rules = load_rules("cecp", [s["id"] for s in optional_services("cecp")])
+    pol = rules["policy"]
+    out = []
+    for sc in pol["scopes"]:
+        sid = sc["id"]
+        label, group = CECP_SERVICES.get(sid, (sc.get("default_name", sid), "Other"))
+        sections = []
+        for g in pol.get("groups", []):
+            if g.get("only") and sid not in g["only"]:
+                continue
+            rows = [{"component": r["component"], "recommended": r.get("recommended", "")}
+                    for r in g.get("rows", [])
+                    if r.get("show", True) and not (r.get("only") and sid not in r["only"])]
+            if rows:
+                sections.append({"heading": g["heading"], "rows": rows})
+        out.append({"id": sid, "label": label, "group": group, "title": sc.get("default_name", label),
+                    "optional": bool(sc.get("optional")), "sections": sections})
+    return out
 
 
 def product_short(prof_or_name) -> str:
@@ -264,6 +299,11 @@ def _profile_from_form(form: dict, cfg: dict, ev: dict, old: Optional[dict] = No
     prof["evidence"] = evidence
     prof["options"] = dict(old.get("options") if old and old.get("options") else (cfg.get("options") or {"reader": "ocr"}))
     prof["options"]["rules"] = PRODUCT_INFO[short]["rules"]
+    opt_ids = [x["id"] for x in optional_services(PRODUCT_INFO[short]["rules"])]
+    if opt_ids:
+        prof["options"]["services"] = [i for i in opt_ids if form.get(f"svc_{i}")]
+    else:
+        prof["options"].pop("services", None)
     return prof
 
 
@@ -373,6 +413,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     app = FastAPI(title="Health Check Reports", docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
+    templates.env.globals["optional_services"] = optional_services
     templates.env.globals["now_year"] = dt.date.today().year
     templates.env.globals["products_info"] = PRODUCT_INFO
 
@@ -731,7 +772,8 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         if not path.exists():
             return []
         prof = _read_profile(folder)
-        rules = load_rules((prof.get("options") or {}).get("rules", "apexone_sep"))
+        opts_ = prof.get("options") or {}
+        rules = load_rules(opts_.get("rules", "apexone_sep"), opts_.get("services"))
         cat = screenshots.field_catalogue(rules)
         ws = load_workbook(path)[cl.SHEET]
         rows = []
@@ -796,6 +838,11 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
             tmp.replace(path)
             _go(folder)
         return RedirectResponse(f"{_job_url(folder)}?saved={changed}", status_code=303)
+
+    # ---------------- CECP service tables -----------------------------------
+    @app.get("/cecp/services", response_class=HTMLResponse)
+    def cecp_services(request: Request):
+        return render(request, "service_tables.html", tables=service_tables(), active="dashboard")
 
     # ---------------- settings ----------------------------------------------
     @app.get("/settings", response_class=HTMLResponse)

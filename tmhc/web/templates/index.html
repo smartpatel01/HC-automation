@@ -2,7 +2,7 @@
 {% block crumbs %}Dashboard{% endblock %}
 {% block body %}
 <div class="head"><div><h1>Dashboard</h1><p class="sub">Reports are built on this server. A build keeps running while you work on other pages &ndash; progress shows bottom right.</p></div>
-<a class="btn" href="/new?product={{ tab }}">+ New {{ tab }} report</a></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap">{% if tab == 'CECP' %}<a class="btn ghost" href="/cecp/services">Service tables</a>{% endif %}<a class="btn" href="/new?product={{ tab }}">+ New {{ tab }} report</a></div></div>
 <div class="stats">
 <div class="stat"><span>Clients</span><b>{{ stats.clients }}</b></div>
 <div class="stat t"><span>Reports in {{ stats.quarter }}</span><b>{{ stats.this_quarter }}</b><div class="muted small-text">{{ stats.reports }} in total</div></div>

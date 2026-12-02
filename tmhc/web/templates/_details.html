@@ -11,6 +11,9 @@
 {% for sh, fields in build_fields.items() %}{% for key, label, ex in fields %}
 <div class="build-field" data-product="{{ info[sh].name }}"><label>{{ label }} <span class="hint">Trend's current release - used for the recommendation and outdated-agent count</span></label><input type="text" name="{{ key }}" value="{{ f[key] or '' }}" placeholder="e.g. {{ ex }}" pattern="\d+\.\d+\.\d+(\.\d+)?"></div>
 {% endfor %}{% endfor %}
+<div class="svc-field" data-product="Cloud Email and Collaboration Protection"><label>Google services in use <span class="hint">Gmail / Google Drive policies are only reviewed when ticked</span></label>
+{% set chosen = ((f.options or {}).services or []) if f.options is defined else (f.services or []) %}
+{% for sv in optional_services('cecp') %}<label style="display:inline-flex;gap:6px;align-items:center;margin:2px 14px 2px 0;font-weight:400"><input type="checkbox" name="svc_{{ sv.id }}" value="1" {{ 'checked' if sv.id in chosen }}> {{ sv.name }}</label>{% endfor %}</div>
 <div><label>Health check date <span class="hint">blank = read from screenshots</span></label><input type="date" name="check_date" value="{{ f.check_date if f.check_date and f.check_date!='auto' else '' }}"></div>
 <div><label>Report date</label><input type="date" name="report_date" value="{{ f.report_date or '' }}"></div>
 <div><label>Quarter <span class="hint">blank = from check date</span></label><input type="text" name="quarter" value="{{ f.quarter if f.quarter and f.quarter!='auto' else '' }}" placeholder="e.g. Q4 2026"></div>
@@ -18,6 +21,7 @@
 <script>
 function tmhcBuilds(){var sel=document.getElementById('product-select');if(!sel)return;
 document.querySelectorAll('.build-field').forEach(function(d){var on=d.dataset.product===sel.value;d.style.display=on?'':'none';
-var i=d.querySelector('input');i.required=on;i.disabled=!on;});}
+var i=d.querySelector('input');i.required=on;i.disabled=!on;});
+document.querySelectorAll('.svc-field').forEach(function(d){var on=d.dataset.product===sel.value;d.style.display=on?'':'none';d.querySelectorAll('input').forEach(function(i){i.disabled=!on;});});}
 tmhcBuilds();
 </script>

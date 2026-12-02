@@ -45,9 +45,16 @@ policy:
     - {id: spo, name: "{m.spo_policy_name}", default_name: Default SharePoint Online Policy ATP (Monitor Only)}
     - {id: odb, name: "{m.odb_policy_name}", default_name: Default OneDrive Policy ATP (Monitor Only)}
     - {id: teams, name: "{m.teams_policy_name}", default_name: Default Microsoft Teams Policy ATP (Monitor Only)}
+    # Google services - only reviewed when listed in the profile (options.services: [gm, gmi, gmo, gdr])
+    - {id: gm, optional: true, name: "{m.gm_policy_name}", default_name: Gmail Policy ATP}
+    - {id: gmi, optional: true, name: "{m.gmi_policy_name}", default_name: Gmail (Inline Mode) - Inbound Protection Policy}
+    - {id: gmo, optional: true, name: "{m.gmo_policy_name}", default_name: Gmail (Inline Mode) - Outbound Protection Policy}
+    - {id: gdr, optional: true, name: "{m.gdr_policy_name}", default_name: Default Google Drive Policy ATP (Monitor Only)}
   gap_sets:
     - {scopes: [exo], heading: "In Exchange Online - {name}:"}
     - {scopes: [spo, odb, teams], set_heading: "In {names}:", heading: "In {name}:"}
+    - {scopes: [gm, gmi, gmo], set_heading: "In {names}:", heading: "In {name}:"}
+    - {scopes: [gdr], heading: "In {name}:"}
   groups:
     # ======================== Exchange Online ========================
     - heading: General
@@ -148,13 +155,13 @@ policy:
 
     # ============ SharePoint Online / OneDrive / Microsoft Teams ============
     - heading: General
-      only: [spo, odb, teams]
+      only: [spo, odb, teams, gdr]
       rows:
         - {component: Mode, recommended: Enforced, key: "{p}.monitor_only", check: disabled, show: false, gap_rank: 1,
            gap: "The policy is configured in Monitor Only mode, allowing all actions to pass without enforcement. It is recommended to configure the policy without Monitor Only mode to enforce the configured security actions and ensure malicious files and content are blocked or quarantined as per the policy settings."}
         - {component: Target, recommended: Target group, key: "{p}.target", check: {contains: [All]}, fail: info}
     - heading: Malware Scanning
-      only: [spo, odb, teams]
+      only: [spo, odb, teams, gdr]
       rows:
         - {component: Files to scan, recommended: Scan All Files, key: "{p}.ms.files", check: {contains: all}}
         - {component: Predictive Machine Learning, recommended: Enable, key: "{p}.ms.pml", check: enabled,
@@ -165,14 +172,14 @@ policy:
         - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.action_state",
            check: {not_in: [Pass]}}
     - heading: File Blocking
-      only: [spo, odb, teams]
+      only: [spo, odb, teams, gdr]
       rows:
         - {component: File Blocking, recommended: Enable, key: "{p}.fb", check: enabled,
            gap: "File Blocking is disabled. It is recommended to enable it to block potentially malicious or unwanted file types, helping prevent harmful files from being shared with or accessed by users."}
         - {component: Type of File Blocking, recommended: Block Specific Files (As per Client Requirement), key: "{p}.fb.type", check: info}
         - {component: Action, recommended: Quarantine or Replace with text/file, key: "{p}.fb.action", check: info}
     - heading: Web Reputation
-      only: [spo, odb, teams]
+      only: [spo, odb, teams, gdr]
       rows:
         - {component: Web Reputation, recommended: Enable, key: "{p}.wrs", check: enabled, fail: critical,
            gap: "Web Reputation is disabled, recommended to enable it to detect malicious and phishing URLs in files."}
@@ -181,10 +188,92 @@ policy:
         - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: "{p}.wrs.action_state",
            check: {not_in: [Pass]}}
     - heading: Virtual Analyzer
-      only: [spo, odb, teams]
+      only: [spo, odb, teams, gdr]
       rows:
         - {component: Virtual Analyzer, recommended: Enable, key: "{p}.va", check: enabled,
            gap: "Virtual Analyzer is disabled, recommended to enable it to analyze suspicious files in a sandbox."}
         - {component: Monitor Mode, recommended: Disable, key: "{p}.va.monitor", check: disabled}
         - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject",
            key: "{p}.va.action_state", check: {not_in: [Pass]}}
+
+    # ===================== Gmail / Gmail inline (gm, gmi, gmo) =====================
+    - heading: General
+      only: [gm, gmi, gmo]
+      rows:
+        - {component: Target, recommended: Target group, key: '{p}.target', check: {contains: [All]}, fail: info, only: [gm, gmi, gmo]}
+        - {component: Do not scan the Junk Email folder, recommended: Disable, key: '{p}.skip_junk', check: disabled, gap: 'Do not scan the Junk Email folder is enabled, recommended to disable it so messages in the Junk Email folder are also scanned.', only: [gm]}
+    - heading: Advanced Spam Protection
+      only: [gm, gmi, gmo]
+      rows:
+        - {component: Advanced Spam Protection, recommended: Enable, key: '{p}.asp', check: enabled, fail: critical, gap: 'Advanced Spam Protection is disabled, recommended to enable it to detect spam, phishing, BEC and scam messages.', only: [gm, gmi, gmo]}
+        - {component: Collect Suspicious email, recommended: Enable, key: '{p}.asp.collect', check: enabled, only: [gm, gmi, gmo]}
+        - {component: Apply to, recommended: All Messages, key: '{p}.asp.apply', check: {equals: All}, fail: good, only: [gm]}
+        - {component: Detection Level, recommended: Medium, key: '{p}.asp.level', check: {in: [Medium, High]}, only: [gm, gmi, gmo]}
+        - {component: Display Name Spoofing Detection, recommended: Enable, key: '{p}.asp.dns', check: enabled, gap: 'In Advanced Spam Protection, Display Name Spoofing Detection is disabled, recommended to enable it to detect external senders using a look-alike display name.', only: [gm, gmi]}
+        - {component: Retro Scan & Auto Remediate, recommended: Enable, key: '{p}.asp.retro', check: enabled, gap: 'In Advanced Spam Protection, Retro Scan & Auto Remediate is disabled, recommended to enable it to rescan historical messages and remediate newly detected threats.', only: [gm]}
+        - {component: Graymail Detection, recommended: Enable, key: '{p}.asp.graymail', check: enabled, gap: 'In Advanced Spam Protection, Graymail Detection is disabled, recommended to enable it.', only: [gm, gmi]}
+        - {component: Writing Style Analysis for BEC, recommended: Enable, key: '{p}.asp.bec', check: enabled, gap: 'In Advanced Spam Protection, Writing Style Analysis for BEC is disabled, recommended to enable it for high profile users.', only: [gm, gmi]}
+        - {component: Action, recommended: 'Spam : Move to Spam
+
+    Malicious content : Quarantine
+
+    Graymail: Move to Spam
+
+    Scam: Quarantine
+
+    BEC: Quarantine
+
+    Phishing: Quarantine
+
+    Ransomware: Quarantine
+
+    Blocked sender/header : Quarantine', key: '{p}.asp.actions', check: info, only: [gm, gmi, gmo]}
+    - heading: Malware Scanning
+      only: [gm, gmi, gmo]
+      rows:
+        - {component: Apply to, recommended: All Messages, key: '{p}.ms.apply', check: {equals: All}, gap: 'Malware Scanning is applied only to {deployed_lower}. It is recommended to apply it to all messages.', only: [gm]}
+        - {component: Files to scan, recommended: Scan All Files, key: '{p}.ms.files', check: {contains: all}, only: [gm, gmi, gmo]}
+        - {component: Predictive Machine Learning, recommended: Enable, key: '{p}.ms.pml', check: enabled, gap: 'In Malware Scanning, Predictive Machine Learning is disabled, recommended to enable it.', only: [gm, gmi, gmo]}
+        - {component: Scan message body, recommended: Enable, key: '{p}.ms.body', check: enabled, gap: 'In Malware Scanning, Scan message body is disabled, recommended to enable it.', only: [gm, gmi, gmo]}
+        - {component: IntelliTrap, recommended: Enable, key: '{p}.ms.intellitrap', check: enabled, gap: 'In Malware Scanning, IntelliTrap is disabled, recommended to enable it.', only: [gm, gmi, gmo]}
+        - {component: Collect Suspicious file, recommended: Enable, key: '{p}.ms.collect', check: enabled, only: [gm, gmi, gmo]}
+        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: '{p}.ms.actions', check: {contains: [Quarantine, Delete]}, only: [gm, gmi, gmo]}
+    - heading: File Blocking
+      only: [gm, gmi, gmo]
+      rows:
+        - {component: File Blocking, recommended: Enable, key: '{p}.fb', check: enabled, gap: 'File Blocking is currently disabled, and it is recommended to enable the module to prevent potentially harmful files from entering your environments.', only: [gm, gmi, gmo]}
+        - {component: Apply to, recommended: All Messages, key: '{p}.fb.apply', check: info, only: [gm]}
+        - {component: Type of File Blocking, recommended: Block Specific Files (As per Client Requirement), key: '{p}.fb.type', check: info, only: [gm, gmi, gmo]}
+        - {component: Action, recommended: Quarantine or Replace with text/file, key: '{p}.fb.action', check: info, only: [gm, gmi, gmo]}
+    - heading: Web Reputation
+      only: [gm, gmi, gmo]
+      rows:
+        - {component: Web Reputation, recommended: Enable, key: '{p}.wrs', check: enabled, fail: critical, gap: 'Web Reputation is disabled, recommended to enable it to detect malicious and phishing URLs.', only: [gm, gmi, gmo]}
+        - {component: Apply to, recommended: All Messages, key: '{p}.wrs.apply', check: {equals: All}, only: [gm]}
+        - {component: Security Level, recommended: Medium, key: '{p}.wrs.level', check: {in: [Medium, High]}, pass: info, only: [gm, gmi, gmo]}
+        - {component: Scan message Attachments, recommended: Enable, key: '{p}.wrs.attach', check: enabled, gap: 'In Web Reputation, scanning of message attachments is disabled, recommended to enable it to find suspicious URLs and QR codes in attachments.', only: [gm, gmi, gmo]}
+        - {component: Dynamic URL scanning, recommended: Enable, key: '{p}.wrs.dynamic', check: enabled, gap: 'In Web Reputation, Dynamic URL scanning is disabled, recommended to enable it to analyze URLs in real time.', only: [gm, gmi, gmo]}
+        - {component: Computer Vision, recommended: Enable, key: '{p}.wrs.cv', check: enabled, gap: 'In Web Reputation, Computer Vision is disabled, recommended to enable it to detect phishing websites.', only: [gm, gmi, gmo]}
+        - {component: Retro Scan & Auto Remediate, recommended: Enable, key: '{p}.wrs.retro', check: enabled, gap: 'In Web Reputation, Retro Scan & Auto Remediate is disabled, recommended to enable it.', only: [gm]}
+        - {component: Time of click Protection, recommended: Enable, key: '{p}.wrs.toc', check: enabled, gap: 'In Web Reputation, Time of Click is disabled, it is recommended to enable the same as this feature allows taking actions based on the risk level to protect Gmail users against potential risks when users click URLs.', only: [gm, gmi, gmo]}
+        - {component: Exception, recommended: Review, key: '{p}.wrs.exception', check: disabled, pass: info, fail: info, gap: There is Exception configured in Web Reputation. It is recommended to review these exceptions and remove any that are no longer necessary., only: [gm, gmi, gmo]}
+        - {component: Action, recommended: 'Risky URLs: Quarantine
+
+    Blocked URL List : Quarantine', key: '{p}.wrs.actions', check: {contains: [Quarantine, Delete]}, only: [gm, gmi, gmo]}
+    - heading: Virtual Analyzer
+      only: [gm, gmi, gmo]
+      rows:
+        - {component: Virtual Analyzer, recommended: Enable, key: '{p}.va', check: enabled, gap: 'Virtual Analyzer is disabled, recommended to enable it to analyze suspicious files and URLs in a sandbox.', only: [gm, gmi, gmo]}
+        - {component: Monitor Mode, recommended: Disable, key: '{p}.va.monitor', check: disabled, gap: 'Virtual Analyzer is in monitor mode, recommended to disable monitor mode so the configured actions are taken.', only: [gm, gmi, gmo]}
+        - {component: Apply to, recommended: All Messages, key: '{p}.va.apply', check: {equals: All}, fail: info, only: [gm]}
+        - {component: Action, recommended: 'High Risk: Quarantine
+
+    Medium Risk: Quarantine
+
+    Low Risk: Tag Subject
+
+    Unrated: Tag Subject', key: '{p}.va.actions', check: info, only: [gm, gmi, gmo]}
+    - heading: Correlated Intelligence
+      only: [gm, gmi, gmo]
+      rows:
+        - {component: Correlated Intelligence, recommended: Enable, key: '{p}.ci', check: enabled, gap: 'Correlated Intelligence is disabled, recommended to enable it to detect advanced attacks by correlating signals across protection layers.', only: [gm, gmi]}

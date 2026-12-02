@@ -14,11 +14,27 @@ RULES_DIR = Path(__file__).resolve().parent.parent / "rules"
 NOT_CAPTURED = "Not captured"
 
 
-def load_rules(name: str = "apexone_sep") -> dict:
+def load_rules(name: str = "apexone_sep", services: Optional[list] = None) -> dict:
+    """Load a rule pack. Policy scopes marked `optional: true` (e.g. the Gmail /
+    Google Drive policies of CECP) are only kept when listed in `services`
+    (the profile's options.services), so customers without them are not
+    asked about - or reported as "Not captured" for - those services."""
     path = Path(name)
     if not path.exists():
         path = RULES_DIR / f"{name}.yaml"
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    rules = yaml.safe_load(path.read_text(encoding="utf-8"))
+    pol = rules.get("policy") or {}
+    if pol.get("scopes"):
+        want = {str(x).strip().lower() for x in (services or [])}
+        pol["scopes"] = [sc for sc in pol["scopes"] if not sc.get("optional") or sc["id"].lower() in want]
+    return rules
+
+
+def optional_services(rules_name: str) -> list[dict]:
+    """The opt-in services of a rule pack: [{id, name}] (empty for most products)."""
+    rules = yaml.safe_load((RULES_DIR / f"{rules_name}.yaml").read_text(encoding="utf-8"))
+    return [{"id": sc["id"], "name": sc.get("default_name", sc["id"])}
+            for sc in (rules.get("policy") or {}).get("scopes", []) if sc.get("optional")]
 
 
 # --------------------------------------------------------------------------

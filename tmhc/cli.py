@@ -275,7 +275,7 @@ def _check_console_versions(hc: HealthCheck) -> None:
 def make_checklist(profile_path: Path, force: bool = False, sync: bool = False, quiet: bool = False) -> Path:
     """Create the checklist, or with sync=True bring an existing one up to date."""
     prof, base, opts, ev = _load_profile(profile_path)
-    rules = load_rules(opts.get("rules", "apexone_sep"))
+    rules = load_rules(opts.get("rules", "apexone_sep"), opts.get("services"))
     hc, _ = _new_healthcheck(prof)
     _load_exports(hc, base, ev, opts, say=(lambda *_: None) if quiet else print,
                   prof_latest=str(prof.get("latest_agent_build") or ""), prof=prof, short=pack_short(rules))
@@ -303,7 +303,7 @@ def build(profile_path: Path, out_dir: Path | None = None, offline: bool = False
     tick = progress or (lambda pct, stage: None)
     tick(4, "Reading the logs and exports")
     prof, base, opts, ev = _load_profile(profile_path)
-    rules = load_rules(opts.get("rules", "apexone_sep"))
+    rules = load_rules(opts.get("rules", "apexone_sep"), opts.get("services"))
     short = pack_short(rules)
     hc, report = _new_healthcheck(prof)
     say = print

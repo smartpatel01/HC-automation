@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block crumbs %}<a href="/?tab=CECP">CECP</a><span>/</span>Service tables{% endblock %}
+{% block head %}<style>
+.svc-grp{margin:0 0 12px}.svc-grp h4{margin:0 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.svc-grp .tabs{margin:0}.tab{cursor:pointer;font:inherit;font-weight:600}.svc-opt{font-size:11px;font-weight:500;color:var(--mute)}
+.svc-card h2{margin:0 0 2px}.svc-card .g{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.svc-table{width:100%;border-collapse:collapse;margin-top:12px}
+.svc-table th,.svc-table td{text-align:left;vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--line)}
+.svc-table th{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);background:#f7f9fc}
+.svc-table tr.sec td{background:var(--teal-l);color:var(--teal-d);font-weight:700}
+.svc-table td:first-child{width:34%;font-weight:600}
+</style>{% endblock %}
+{% block body %}
+<div class="head"><div><h1>CECP service tables</h1><p class="sub">Pick a service to see the settings Trend recommends for it. Gmail and Google Drive are reviewed in a report only when ticked under <b>Google services in use</b> in its details.</p></div></div>
+{% set ns = namespace(groups=[]) %}{% for t in tables %}{% if t.group not in ns.groups %}{% set ns.groups = ns.groups + [t.group] %}{% endif %}{% endfor %}
+{% for g in ns.groups %}<div class="svc-grp"><h4>{{ g }}</h4><div class="tabs">
+{% for t in tables if t.group == g %}<button type="button" class="tab" data-id="{{ t.id }}">{{ t.label }}</button>{% endfor %}</div></div>{% endfor %}
+{% for t in tables %}<div class="card svc-card" id="svc-{{ t.id }}" style="display:none">
+<div class="g">{{ t.group }}{% if t.optional %} &middot; <span class="svc-opt">opt-in per report</span>{% endif %}</div><h2>{{ t.title }}</h2>
+<div style="overflow-x:auto"><table class="svc-table"><thead><tr><th>Component</th><th>Trend recommended</th></tr></thead><tbody>
+{% for s in t.sections %}<tr class="sec"><td colspan="2">{{ s.heading }}</td></tr>
+{% for r in s.rows %}<tr><td>{{ r.component }}</td><td>{{ r.recommended|e|replace('\n', '<br>'|safe) }}</td></tr>{% endfor %}{% endfor %}
+</tbody></table></div></div>{% endfor %}
+<script>
+(function(){var ids=[].map.call(document.querySelectorAll('.tab[data-id]'),function(b){return b.dataset.id;});
+function show(id){if(ids.indexOf(id)<0)id=ids[0];
+ids.forEach(function(i){document.getElementById('svc-'+i).style.display=i===id?'':'none';});
+document.querySelectorAll('.tab[data-id]').forEach(function(b){b.classList.toggle('on',b.dataset.id===id);});}
+document.querySelectorAll('.tab[data-id]').forEach(function(b){b.onclick=function(){show(b.dataset.id);try{history.replaceState(null,'','#'+b.dataset.id);}catch(e){}};});
+window.addEventListener('hashchange',function(){show(location.hash.slice(1));});show(location.hash.slice(1));})();
+</script>
+{% endblock %}

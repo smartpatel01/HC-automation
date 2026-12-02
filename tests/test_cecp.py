@@ -252,3 +252,47 @@ def test_cecp_tab_and_upload(site, tmp_path):
     assert prof["options"]["rules"] == "cecp"
     assert "detection log found" in client.get(r.headers["location"]).text
     assert "Acme Mail" in client.get("/?tab=CECP").text and "Acme Mail" not in client.get("/?tab=SEP").text
+
+
+# ---------------------------------------------------------------- Gmail / Google Drive (opt-in services)
+def _fact(hc, key, value, display=None):
+    hc.add_fact(Fact(key=key, value=value, display=display or str(value), source=Source.MANUAL,
+                     confidence=1.0, evidence="test"))
+
+
+def test_google_services_are_opt_in():
+    default = load_rules("cecp")
+    assert [s["id"] for s in default["policy"]["scopes"]] == ["exo", "spo", "odb", "teams"]
+    full = load_rules("cecp", ["gm", "gmi", "gmo", "gdr"])
+    assert [s["id"] for s in full["policy"]["scopes"]][-4:] == ["gm", "gmi", "gmo", "gdr"]
+    hc = HealthCheck(client_name="Acme")
+    derive_cecp.derive(hc)
+    evaluate(hc, default)
+    assert not any(r.key and r.key.startswith(("gm.", "gmi.", "gmo.", "gdr.")) for r in hc.rows_policy)
+
+
+def test_gmail_and_drive_rows_are_evaluated():
+    hc = HealthCheck(client_name="Acme")
+    _fact(hc, "gm.asp", True, "Enabled")
+    _fact(hc, "gm.fb", False, "Disabled")
+    _fact(hc, "gmi.asp", False, "Disabled")
+    _fact(hc, "gdr.name", "Default Google Drive Policy ATP(Monitor Only)")
+    _fact(hc, "gdr.va", True, "Enabled")
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", ["gm", "gmi", "gmo", "gdr"]))
+    rows = {r.key: r for r in hc.rows_policy if r.key}
+    assert rows["gm.asp"].deployed == "Enabled"
+    assert rows["gm.fb.type"].deployed == "N/A"                    # File Blocking off -> options N/A
+    assert "gm.asp.apply" in rows and "gmi.asp.apply" not in rows  # Apply to: Gmail only, not inline
+    assert "gmo.asp.graymail" not in rows                          # outbound has no graymail row
+    assert rows["gdr.va.action_state"].deployed == "Pass (Monitor Only Policy)"
+    texts = " ".join(g.text for g in hc.gaps_policy)
+    assert "File Blocking" in texts and "Advanced Spam Protection is disabled" in texts
+
+
+def test_checklist_catalogue_follows_selected_services():
+    from tmhc.sources import screenshots
+    base = screenshots.field_catalogue(load_rules("cecp"))
+    full = screenshots.field_catalogue(load_rules("cecp", ["gm", "gdr"]))
+    assert not [k for k in base if k.startswith(("gm.", "gdr."))]
+    assert "gm.asp" in full and "gdr.fb" in full and not [k for k in full if k.startswith("gmi.")]

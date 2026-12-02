@@ -13,13 +13,18 @@ import datetime as dt
 from ..models import Fact, HealthCheck, Source
 
 SERVICES = [("exo", "Exchange Online"), ("odb", "OneDrive"), ("spo", "SharePoint Online"),
-            ("teams", "Microsoft Teams")]
-COLLAB = ("spo", "odb", "teams")
-POLICIES = ("exo",) + COLLAB
+            ("teams", "Microsoft Teams"), ("gm", "Gmail"), ("gdr", "Google Drive")]
+COLLAB = ("spo", "odb", "teams", "gdr")                 # file-sharing policies (monitor-only logic)
+GMAIL = ("gm", "gmi", "gmo")                            # Gmail, Gmail inline inbound / outbound
+POLICIES = ("exo",) + GMAIL + COLLAB
 DEFAULT_NAMES = {"exo": "Default Exchange Policy ATP",
                  "spo": "Default SharePoint Online Policy ATP (Monitor Only)",
                  "odb": "Default OneDrive Policy ATP (Monitor Only)",
-                 "teams": "Default Microsoft Teams Policy ATP (Monitor Only)"}
+                 "teams": "Default Microsoft Teams Policy ATP (Monitor Only)",
+                 "gm": "Gmail Policy ATP",
+                 "gmi": "Gmail (Inline Mode) - Inbound Protection Policy",
+                 "gmo": "Gmail (Inline Mode) - Outbound Protection Policy",
+                 "gdr": "Default Google Drive Policy ATP (Monitor Only)"}
 MONITOR_PASS = "Pass (Monitor Only Policy)"
 
 

@@ -308,6 +308,22 @@ reports with `tools/make_template.py`, and an export parser in
 `tmhc/sources/` where the console offers one (for example a Server &
 Workload Protection policy export).
 
+### CECP: Gmail and Google Drive
+
+CECP reviews Exchange Online, SharePoint Online, OneDrive and Microsoft Teams by default. For customers who also
+use Google, tick **Google services in use** in the report details (Gmail, Gmail Inline - Inbound / Outbound,
+Google Drive), or set it in `profile.yaml`:
+
+```yaml
+options:
+  rules: cecp
+  services: [gm, gmi, gmo, gdr]
+```
+
+Those policies then get their own rows, gaps and checklist entries. Screenshots of the Google consoles are not
+read automatically yet, so fill them in with the checklist. The **Service tables** button on the CECP dashboard tab
+(`/cecp/services`) shows the recommended settings of each service, one service at a time.
+
 ## Data handling
 
 * Default reader is `ocr`: no AI, no network. The watcher service is
