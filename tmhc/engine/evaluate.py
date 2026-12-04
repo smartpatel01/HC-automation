@@ -14,27 +14,63 @@ RULES_DIR = Path(__file__).resolve().parent.parent / "rules"
 NOT_CAPTURED = "Not captured"
 
 
-def load_rules(name: str = "apexone_sep", services: Optional[list] = None) -> dict:
-    """Load a rule pack. Policy scopes marked `optional: true` (e.g. the Gmail /
-    Google Drive policies of CECP) are only kept when listed in `services`
-    (the profile's options.services), so customers without them are not
-    asked about - or reported as "Not captured" for - those services."""
+def load_rules(name: str = "apexone_sep", services: Optional[list] = None,
+               scopes: Optional[list] = None) -> dict:
+    """Load a rule pack and keep only the policy scopes (services) under review.
+
+    `scopes` (profile options.scopes, set by the service buttons on the
+    website) is the exact list of services the client has: only those get
+    rows, tables, gaps and checklist entries. Without it the pack's default
+    set is used - every scope not marked `optional: true` - plus any opt-in
+    ids listed in `services` (the older options.services setting).
+    """
     path = Path(name)
     if not path.exists():
         path = RULES_DIR / f"{name}.yaml"
     rules = yaml.safe_load(path.read_text(encoding="utf-8"))
     pol = rules.get("policy") or {}
     if pol.get("scopes"):
-        want = {str(x).strip().lower() for x in (services or [])}
-        pol["scopes"] = [sc for sc in pol["scopes"] if not sc.get("optional") or sc["id"].lower() in want]
+        exact = {str(x).strip().lower() for x in (scopes or [])}
+        exact &= {sc["id"].lower() for sc in pol["scopes"]}
+        if exact:
+            pol["scopes"] = [sc for sc in pol["scopes"] if sc["id"].lower() in exact]
+        else:
+            want = {str(x).strip().lower() for x in (services or [])}
+            pol["scopes"] = [sc for sc in pol["scopes"] if not sc.get("optional") or sc["id"].lower() in want]
     return rules
+
+
+def rules_for(opts: Optional[dict]) -> dict:
+    """The rule pack for a profile's `options` (rules name + service choice)."""
+    opts = opts or {}
+    return load_rules(opts.get("rules", "apexone_sep"), opts.get("services"), opts.get("scopes"))
+
+
+def service_choices(rules_name: str) -> list[dict]:
+    """Every selectable service (policy scope) of a pack, in report order:
+    [{id, label, group, name, default}] - empty for packs without scopes.
+    `default` = reviewed when the profile has made no choice."""
+    path = RULES_DIR / f"{rules_name}.yaml"
+    if not path.exists():
+        return []
+    rules = yaml.safe_load(path.read_text(encoding="utf-8"))
+    pol = rules.get("policy") or {}
+    if not pol.get("ask_names") and not any(sc.get("optional") for sc in pol.get("scopes", [])):
+        return []                                   # fixed policy set (e.g. SWP Windows / Linux)
+    return [{"id": sc["id"], "label": sc.get("label") or sc.get("default_name", sc["id"]),
+             "group": sc.get("group", ""), "name": sc.get("default_name", sc["id"]),
+             "default": not sc.get("optional")} for sc in pol.get("scopes", [])]
+
+
+def selected_services(opts: Optional[dict]) -> list[str]:
+    """Ids of the services a profile reviews (what rules_for keeps)."""
+    rules = rules_for(opts)
+    return [sc["id"] for sc in (rules.get("policy") or {}).get("scopes", [])]
 
 
 def optional_services(rules_name: str) -> list[dict]:
     """The opt-in services of a rule pack: [{id, name}] (empty for most products)."""
-    rules = yaml.safe_load((RULES_DIR / f"{rules_name}.yaml").read_text(encoding="utf-8"))
-    return [{"id": sc["id"], "name": sc.get("default_name", sc["id"])}
-            for sc in (rules.get("policy") or {}).get("scopes", []) if sc.get("optional")]
+    return [{"id": c["id"], "name": c["name"]} for c in service_choices(rules_name) if not c["default"]]
 
 
 # --------------------------------------------------------------------------
@@ -118,6 +154,9 @@ def run_check(check: Any, fact: Fact, hc: HealthCheck) -> Optional[bool]:
     if kind == "not_in":
         opts = {_norm(a) for a in arg}
         return not (_norm(v) in opts or _norm(d) in opts)
+    if kind == "not_contains":                      # e.g. "Spam : Pass" must not be in the actions
+        opts = arg if isinstance(arg, list) else [arg]
+        return not any(_norm(a) in _norm(d) or _norm(a) in _norm(v) for a in opts)
     if kind == "contains":
         opts = arg if isinstance(arg, list) else [arg]
         return any(_norm(a) in _norm(d) or _norm(a) in _norm(v) for a in opts)
@@ -214,6 +253,10 @@ class _Builder:
         # ---- gaps --------------------------------------------------------
         gap_text = rule.get("gap")
         fire = (result is False) or (rule.get("gap_always") and key == "_always")
+        if fire and rule.get("no_gap_if"):          # e.g. no action gap when the policy is monitor-only
+            cond = hc.get(rule["no_gap_if"])
+            if cond is not None and _truthy(cond.value):
+                fire = False
         if fire and rule.get("gap_shared"):
             gid = rule["gap_shared"]
             if gid not in self.shared:
@@ -324,6 +367,7 @@ def _evaluate_scoped(hc: HealthCheck, b: "_Builder", pol: dict) -> None:
                 "default_name", sc["id"])
         scopes.append((sc["id"], name))
     hc.metrics["policy_names"] = [n for _, n in scopes]
+    hc.metrics["policy_scope_ids"] = [sid for sid, _ in scopes]
     collected: dict[str, list] = {sid: [] for sid, _ in scopes}
     rid = 0
     for sid, name in scopes:

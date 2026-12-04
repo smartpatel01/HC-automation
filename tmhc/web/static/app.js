@@ -195,3 +195,45 @@
   pollJob();
   poll();
 })();
+
+/* Service buttons (CECP): at least one service; on the checklist page they show
+   only the selected services' tables (hidden tables' fields are not sent). */
+(function () {
+  "use strict";
+  document.querySelectorAll(".svc-pick").forEach(function (pick) {
+    var boxes = [].slice.call(pick.querySelectorAll("input[data-svc-id]"));
+    var none = pick.querySelector(".svc-none");
+    var toggle = pick.hasAttribute("data-toggle");
+    var form = pick.closest("form");
+    var changed = form && form.querySelector(".svc-changed");
+    var start = boxes.map(function (b) { return b.checked; }).join();
+
+    function on() { return boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.dataset.svcId; }); }
+    function apply() {
+      var ids = on();
+      if (none) none.hidden = ids.length > 0;
+      if (changed) changed.hidden = boxes.map(function (b) { return b.checked; }).join() === start;
+      if (!toggle) return;
+      document.querySelectorAll("[data-svc]").forEach(function (el) {
+        var show = ids.indexOf(el.dataset.svc) >= 0;
+        el.hidden = !show;
+        el.style.display = show ? "" : "none";
+        el.querySelectorAll("input,select,textarea").forEach(function (i) { i.disabled = !show; });
+      });
+      document.querySelectorAll("[data-count]").forEach(function (c) {   // "Not captured (n)"
+        var card = c.closest(".card");
+        if (!card) return;
+        c.textContent = [].filter.call(card.querySelectorAll("tr"), function (tr) {
+          return !tr.hidden && !tr.querySelector("th") && !tr.classList.contains("cl-sec");
+        }).length;
+      });
+    }
+    boxes.forEach(function (b) { b.addEventListener("change", apply); });
+    if (form) form.addEventListener("submit", function (e) {
+      var marker = pick.querySelector("input[name=_svc_form]");
+      if (marker && marker.disabled) return;           // other product selected: not used
+      if (!on().length) { e.preventDefault(); if (none) none.hidden = false; pick.scrollIntoView({block: "center"}); }
+    });
+    apply();
+  });
+})();

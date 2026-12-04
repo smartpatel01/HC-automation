@@ -296,3 +296,177 @@ def test_checklist_catalogue_follows_selected_services():
     full = screenshots.field_catalogue(load_rules("cecp", ["gm", "gdr"]))
     assert not [k for k in base if k.startswith(("gm.", "gdr."))]
     assert "gm.asp" in full and "gdr.fb" in full and not [k for k in full if k.startswith("gmi.")]
+
+
+# ---------------------------------------------------------------- service buttons: exact selection
+def test_exact_service_selection_and_rows_follow_the_service_table_doc():
+    r = load_rules("cecp", scopes=["gdr", "exo", "nonsense"])
+    assert [s["id"] for s in r["policy"]["scopes"]] == ["exo", "gdr"]          # report order
+    assert [s["id"] for s in load_rules("cecp", scopes=[])["policy"]["scopes"]] == ["exo", "spo", "odb", "teams"]
+    hc = HealthCheck(client_name="Acme")
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", scopes=["gm", "gmi", "gmo"]))
+    keys = {r.key for r in hc.rows_policy if r.key}
+    assert not any(k.startswith(("exo.", "spo.", "gdr.")) for k in keys)
+    assert not any(k.endswith(".wrs.toc") for k in keys)                       # Time of click: Exchange only
+    assert "gmo.ci" not in keys and "gm.ci" in keys and "gmi.ci" in keys
+    gmo_heads = [r.component for r in hc.rows_policy if r.group == "__heading__" and r.section.startswith("Gmail (Inline Mode) - Out")]
+    assert "Correlated Intelligence" not in gmo_heads
+    acts = {r.key: r.recommended for r in hc.rows_policy if r.key and r.key.endswith(".asp.actions")}
+    assert "Graymail" in acts["gmi.asp.actions"] and "Graymail" not in acts["gmo.asp.actions"]
+    assert hc.metrics["policy_scope_ids"] == ["gm", "gmi", "gmo"]
+
+
+def test_template_has_a_table_per_service():
+    d = docx.Document(str(ROOT / "tmhc" / "render" / "templates" / "cecp_report_template.docx"))
+    xml = d.element.xml
+    for marker in ("{{m.exo_policy_name}}", "{{m.exin_policy_name}}", "{{m.exout_policy_name}}", "{{=exin.asp.bec}}",
+                   "{{m.gm_policy_name}}", "{{m.gmi_policy_name}}",
+                   "{{m.gmo_policy_name}}", "{{m.gdr_policy_name}}", "{{m.tchat_policy_name}}", "{{=tchat.wrs.dynamic}}", "{{=gm.asp.bec}}", "{{=gdr.va.action_state}}",
+                   "{{m.dlp_google_line}}"):
+        assert marker in xml
+    # every Google rule row has a cell in the template and vice versa
+    from tmhc.sources import screenshots
+    extra = ["exin", "exout", "tchat", "gm", "gmi", "gmo", "gdr"]
+    cat = screenshots.field_catalogue(load_rules("cecp", scopes=extra))
+    import re
+    tokens = set(re.findall(r"\{\{=((?:exin|exout|tchat|gm|gmi|gmo|gdr)\.[a-z_.]+)\}\}", xml))
+    shown = set()
+    for sc in load_rules("cecp", scopes=extra)["policy"]["scopes"]:
+        for g in load_rules("cecp", scopes=extra)["policy"]["groups"]:
+            if g.get("only") and sc["id"] not in g["only"]:
+                continue
+            for r in g["rows"]:
+                if r.get("show", True) and not (r.get("only") and sc["id"] not in r["only"]):
+                    shown.add(r["key"].replace("{p}", sc["id"]))
+    assert tokens == shown and all(k in cat for k in shown)
+
+
+def test_report_has_only_the_selected_service_tables(tmp_path):
+    ev = tmp_path / "evidence"
+    ev.mkdir()
+    _logs_zip(ev / "logs.zip")
+    prof = {"client_name": "Acme Industries Private Limited", "product": "Cloud Email and Collaboration Protection",
+            "quarter": "Q4 2026", "check_date": "2026-10-27", "report_date": "2026-11-18",
+            "prepared_by": "Analyst", "approved_by": "Boss", "account_owner": "Owner",
+            "evidence": {"logs": "evidence/logs.zip"},
+            "options": {"rules": "cecp", "reader": "none", "scopes": ["exo", "gm", "gdr"]},
+            "manual_facts": {"gm.name": "Corp Gmail Policy", "gm.fb": {"value": False, "display": "Disabled"}}}
+    (tmp_path / "profile.yaml").write_text(yaml.safe_dump(prof))
+    hc = build(tmp_path / "profile.yaml")
+    d = docx.Document(str(tmp_path / "output" / "Acme_CECP_Health_Check_Report_Nov_2026.docx"))
+    heads = [p.text for p in d.paragraphs if p.style.name.startswith("TM") and "Polic" in p.text]
+    assert any(h.startswith("Exchange Online Policy ATP:") for h in heads)
+    assert "Gmail Policy ATP: Corp Gmail Policy" in heads
+    assert any(h.startswith("Google Drive \u2013") for h in heads)
+    assert not any(h.startswith(("SharePoint", "OneDrive", "Microsoft Teams", "Gmail (Inline")) for h in heads)
+    from docx.oxml.ns import qn
+    caps = ["".join(t.text or "" for t in p._p.iter(qn("w:t"))) for p in d.paragraphs if p.style.name == "Caption"]
+    assert caps[3:7] == ["Table 4: Exchange Policy", "Table 5: Gmail Policy", "Table 6: Google Drive Policy",
+                         "Table 7: CECP Configuration  Gaps and Remediation"]
+    assert "{{" not in d.element.xml.replace("{{m.", "")
+    assert not [w for w in hc.warnings if "template row" in w]
+    services = [r.deployed for r in hc.rows_server if r.key == "cecp.services"]
+    assert services == ["Exchange Online, Gmail, Google Drive"]                # from the selection
+    gaps = " ".join(c.text for r in d.tables[-1].rows for c in r.cells)
+    assert "In Corp Gmail Policy:" in gaps and "File Blocking is currently disabled" in gaps
+
+
+def test_exchange_inline_policies():
+    hc = HealthCheck(client_name="Acme")
+    _fact(hc, "exin.name", "Inbound Inline Policy")
+    _fact(hc, "exin.asp", False, "Disabled")
+    _fact(hc, "exout.fb", False, "Disabled")
+    hc.metrics["scope_ids"] = ["exo", "exin", "exout"]
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", scopes=["exo", "exin", "exout"]))
+    rows = {r.key: r for r in hc.rows_policy if r.key}
+    assert "exin.asp.graymail" in rows and "exout.asp.graymail" not in rows       # same rows as Gmail inline
+    assert "Junk Email folder" in rows["exin.asp.actions"].recommended
+    assert rows["exout.fb.type"].deployed == "N/A"
+    heads = [g.text for g in hc.gaps_policy if g.heading]
+    assert "In Inbound Inline Policy:" in heads
+    assert hc.get("cecp.services").display == "Exchange Online, Exchange Online (Inline Mode)"
+
+
+def test_learned_from_the_nov_2026_engagement_reports():
+    """Exchange policy in Monitor Only mode, Exchange inline, Teams Chat, newer gap wording."""
+    hc = HealthCheck(client_name="Acme")
+    vals = {"exo.name": ("Default Exchange Policy ATP(Monitor Only)",) * 2, "exo.wrs.toc": (False, "Disabled"),
+            "exo.asp.retro": (False, "Disabled"), "exo.wrs.retro": (False, "Disabled"),
+            "exo.ms.actions": ("Quarantine", "Custom action: Virus: Quarantine"),
+            "exout.asp": (False, "Disabled"), "exout.wrs.attach": (False, "Disabled"),
+            "tchat.name": ("Default Microsoft Teams chat Policy ATP(Monitor Only)",) * 2, "tchat.fb": (False, "Disabled"),
+            "gm.target": ("Test User", "Test User"), "gmi.asp.level": ("Low", "Low"),
+            "gmi.asp.actions": ("Spam : Pass", "Spam : Pass\nMalicious content : Quarantine")}
+    for sid in ("exo", "odb", "spo", "teams"):
+        vals[f"cecp.svc.{sid}"] = (True, "Configured")
+    _facts(hc, vals)
+    ids = ["exo", "exin", "exout", "spo", "odb", "teams", "tchat", "gm", "gmi"]
+    hc.metrics["scope_ids"] = ids
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", scopes=ids))
+    rows = {r.key: r for r in hc.rows_policy if r.key}
+    assert rows["exo.ms.actions"].deployed == "Pass (Monitor only Policy)"
+    assert rows["exo.wrs.toc"].deployed == "Disabled(monitor only)"
+    assert rows["tchat.ms.action_state"].deployed == "Pass (Monitor Only Policy)" and "tchat.wrs.dynamic" in rows
+    assert rows["exin.target"].recommended == "Target Domain" and "exout.asp.actions" not in rows
+    assert "exin.ms.ac_other" in rows and "exin.wrs.toc" in rows and "exout.wrs.toc" not in rows
+    assert hc.get("cecp.services").display == ("Exchange Online, Exchange Online (Inline Mode), OneDrive, SharePoint "
+                                               "Online, Microsoft Teams, Teams Chat, Gmail (Inline Mode)")   # status page: no Gmail
+    gaps = [(g.heading, g.text) for g in hc.gaps_policy]
+    heads = [t for h, t in gaps if h]
+    assert heads[0] == "In Exchange Online - Default Exchange Policy ATP(Monitor Only):"
+    body = [t for h, t in gaps if not h]
+    assert body[0].startswith("The policy is currently configured in Monitor Only mode")
+    assert not any(t.startswith("In Web Reputation, the action is not configured") for t in body)   # monitor-only
+    assert any(t.startswith("Advanced Spam Protection is currently disabled; it is recommended") for t in body)
+    assert any(t.startswith("The policy is currently applied to Test User only") for t in body)
+    assert any(t.startswith("The Advanced Spam Protection detection level is set to Low") for t in body)
+    assert any(t.startswith("In Advanced Spam Protection, the action for Spam is configured as Pass") for t in body)
+    assert any("Teams chat" in h for h in heads)
+    from tmhc.render.docx_report import cecp_findings
+    lines = cecp_findings(hc)
+    assert "\t**Retro Scan & Auto Remediate** is disabled in Advanced Spam Protection and Web Reputation." in lines
+    assert "\tAdvanced Spam Protection is currently disabled." in lines
+    assert "\tPolicy is configured for selected users only." in lines
+
+
+def test_pass_actions_and_several_licences(tmp_path):
+    hc = HealthCheck(client_name="Acme", check_date="2026-11-01")
+    _facts(hc, {"exin.va.actions": ("x", "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Pass\nUnrated: Pass"),
+                "gm.va.actions": ("x", "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Pass"),
+                "exout.ms.actions": ("x", "Custom action: Active content: Pass Virus: Quarantine Worms / Trojans: Pass "
+                                          "Ransomware: Quarantine Unscannable compressed files: Pass"),
+                "gmo.ms.actions": ("x", "Virus: Quarantine\nRansomware: Quarantine")})
+    hc.add_fact(Fact(key="license.expiry", value="2027-10-06 (500 units); 2027-12-03 (250 units)",
+                     display="2027-10-06 (500 units); 2027-12-03 (250 units)", source=Source.MANUAL))
+    ids = ["exin", "exout", "gm", "gmo"]
+    hc.metrics["scope_ids"] = ids
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", scopes=ids))
+    texts = [g.text for g in hc.gaps_policy if not g.heading]
+    assert "Virtual Analyzer action for Low Risk & Unrated is set to Pass. Recommended to configure it as Tag " \
+           "Subject so users are aware of potential risks in emails." in texts
+    assert any(t.startswith("Virtual Analyzer action for Unrated is set to Pass") for t in texts)
+    assert any(t.startswith("In Malware Scanning, some detection actions are configured as Pass (Active content, "
+                            "Worms / Trojans)") for t in texts)
+    assert sum("some detection actions are configured as Pass" in t for t in texts) == 1    # gmo has none
+    lic = [r for r in hc.rows_server if r.key == "license.expiry"][0]
+    assert lic.deployed == "06 Oct 2027 (500 units)\n03 Dec 2027 (250 units)" and lic.status.value == "good"
+    from tmhc.render.docx_report import cecp_findings
+    assert cecp_findings(hc)[0] == ("**TrendAI Email and Collaboration Security** License with **250** units valid "
+                                    "till  **03 Dec 2027** and license with **500** units is valid till **06 Oct 2027**.")
+    from tmhc.sources import screenshots
+    cat = screenshots.field_catalogue(load_rules("cecp", scopes=ids))
+    assert not [k for k in cat if k.endswith("pass_ok")]                      # worked out, never asked
+    # a checklist answer with several licences is kept as typed
+    from tmhc import checklist
+    import openpyxl
+    path = tmp_path / "cl.xlsx"
+    checklist.write(path, {"license.expiry": {"type": "date", "section": "x", "setting": "License"}}, [])
+    wb = openpyxl.load_workbook(path)
+    wb["Checklist"].cell(row=2, column=checklist.COL_DEPLOYED).value = "2027-10-06 (500 units); 2027-12-03 (250 units)"
+    wb.save(path)
+    facts = checklist.read(path, {"license.expiry": {"type": "date"}})
+    assert facts[0].display == "2027-10-06 (500 units); 2027-12-03 (250 units)"

@@ -32,7 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .. import checklist as cl
-from ..engine.evaluate import load_rules, optional_services
+from ..engine.evaluate import load_rules, rules_for, selected_services, service_choices
 from ..sources import screenshots
 from ..cli import make_checklist
 from ..watch import (DEFAULT_CONFIG, GO_FILE, _load_state, _save_state, client_status, find_evidence, iter_clients, iter_jobs,
@@ -61,27 +61,15 @@ BUILD_FIELDS = {
 }
 
 
-# CECP services, in the order of the service-table page: id -> (button label, group)
-CECP_SERVICES = OrderedDict([
-    ("exo", ("Exchange Online", "Exchange / Microsoft Service")),
-    ("spo", ("SharePoint Online", "Exchange / Microsoft Service")),
-    ("odb", ("OneDrive", "Exchange / Microsoft Service")),
-    ("teams", ("Microsoft Teams", "Exchange / Microsoft Service")),
-    ("gm", ("Gmail", "Gmail / Google Workspace")),
-    ("gmi", ("Gmail Inline \u2013 Inbound", "Gmail / Google Workspace")),
-    ("gmo", ("Gmail Inline \u2013 Outbound", "Gmail / Google Workspace")),
-    ("gdr", ("Google Drive", "Gmail / Google Workspace")),
-])
-
-
 def service_tables() -> list[dict]:
     """One table per CECP service - what Trend recommends - straight from the rule pack."""
-    rules = load_rules("cecp", [s["id"] for s in optional_services("cecp")])
+    choices = service_choices("cecp")
+    rules = load_rules("cecp", scopes=[c["id"] for c in choices])
     pol = rules["policy"]
+    info = {c["id"]: c for c in choices}
     out = []
     for sc in pol["scopes"]:
         sid = sc["id"]
-        label, group = CECP_SERVICES.get(sid, (sc.get("default_name", sid), "Other"))
         sections = []
         for g in pol.get("groups", []):
             if g.get("only") and sid not in g["only"]:
@@ -91,9 +79,31 @@ def service_tables() -> list[dict]:
                     if r.get("show", True) and not (r.get("only") and sid not in r["only"])]
             if rows:
                 sections.append({"heading": g["heading"], "rows": rows})
-        out.append({"id": sid, "label": label, "group": group, "title": sc.get("default_name", label),
-                    "optional": bool(sc.get("optional")), "sections": sections})
+        out.append({"id": sid, "label": info[sid]["label"], "group": info[sid]["group"],
+                    "title": sc.get("default_name", sid), "optional": not info[sid]["default"],
+                    "sections": sections})
     return out
+
+
+def chosen_services(f: Optional[dict], rules_name: str = "cecp") -> list[str]:
+    """Services ticked in a details form / profile: profile options, posted
+    buttons (scope_<id>), a form's `scopes`, else the pack's defaults."""
+    f = f or {}
+    ids = [c["id"] for c in service_choices(rules_name)]
+    posted = [i for i in ids if f.get(f"scope_{i}") or f.get(f"svc_{i}")]
+    if posted or f.get("_svc_form"):
+        return posted
+    if f.get("scopes"):
+        return [i for i in ids if i in f["scopes"]]
+    opts = dict(f.get("options") or {})
+    opts["rules"] = rules_name
+    return selected_services(opts)
+
+
+def service_of(key: str, ids: list[str]) -> str:
+    """'gm' for 'gm.asp.level' when gm is a service id, else '' (general settings)."""
+    head = str(key).split(".", 1)[0]
+    return head if head in ids else ""
 
 
 def product_short(prof_or_name) -> str:
@@ -299,12 +309,19 @@ def _profile_from_form(form: dict, cfg: dict, ev: dict, old: Optional[dict] = No
     prof["evidence"] = evidence
     prof["options"] = dict(old.get("options") if old and old.get("options") else (cfg.get("options") or {"reader": "ocr"}))
     prof["options"]["rules"] = PRODUCT_INFO[short]["rules"]
-    opt_ids = [x["id"] for x in optional_services(PRODUCT_INFO[short]["rules"])]
-    if opt_ids:
-        prof["options"]["services"] = [i for i in opt_ids if form.get(f"svc_{i}")]
+    if service_choices(PRODUCT_INFO[short]["rules"]):
+        prof["options"]["scopes"] = chosen_services(form, PRODUCT_INFO[short]["rules"])
     else:
-        prof["options"].pop("services", None)
+        prof["options"].pop("scopes", None)
+    prof["options"].pop("services", None)          # older opt-in list, replaced by scopes
     return prof
+
+
+def _check_services(form: dict, short: str) -> Optional[str]:
+    rules = PRODUCT_INFO[short]["rules"]
+    if service_choices(rules) and not chosen_services(form, rules):
+        return "Select at least one service the client has (the service buttons under Services)."
+    return None
 
 
 def _write_profile(folder: Path, prof: dict) -> None:
@@ -413,7 +430,8 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     app = FastAPI(title="Health Check Reports", docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
-    templates.env.globals["optional_services"] = optional_services
+    templates.env.globals["service_choices"] = service_choices
+    templates.env.globals["chosen_services"] = chosen_services
     templates.env.globals["now_year"] = dt.date.today().year
     templates.env.globals["products_info"] = PRODUCT_INFO
 
@@ -541,6 +559,8 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                       "customer_attendance", "trend_attendance"):
                 if last.get(k):
                     form[k] = last[k]
+            if product_short(last) == short and service_choices(PRODUCT_INFO[short]["rules"]):
+                form["scopes"] = selected_services(last.get("options"))
         return form
 
     def _new_ctx(c: dict, form: dict, short: str, error: Optional[str], client: str = "") -> dict:
@@ -571,7 +591,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
 
         if not name:
             return fail("Enter the client name.")
-        err = _check_builds(form, short)
+        err = _check_builds(form, short) or _check_services(form, short)
         if err:
             return fail(err)
         uploads = [u for u in [screenshots_docx, logs_zip, *extra] if u is not None and u.filename]
@@ -641,6 +661,9 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         if not form.get("client_name", "").strip():
             raise HTTPException(400, "client name is required")
         old = _read_profile(folder)
+        err = _check_services(form, product_short(form.get("product") or old.get("product") or "SEP"))
+        if err:
+            raise HTTPException(400, err)
         prof = _profile_from_form(form, c, find_evidence(folder), old)
         _write_profile(folder, prof)
         _go(folder)
@@ -773,22 +796,44 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
             return []
         prof = _read_profile(folder)
         opts_ = prof.get("options") or {}
-        rules = load_rules(opts_.get("rules", "apexone_sep"), opts_.get("services"))
+        choices_ = service_choices(opts_.get("rules", "apexone_sep"))
+        ids = [x["id"] for x in choices_]
+        # products with services: the catalogue of every service, so any of them can be switched on here
+        rules = (load_rules(opts_.get("rules"), scopes=ids) if ids else rules_for(opts_))
         cat = screenshots.field_catalogue(rules)
+
+        def row(key, section, setting, recommended, deployed="", notes="", where="", prefilled=""):
+            typ = cat.get(key, {}).get("type", "text")
+            choices = cl.BOOL_CHOICES if typ == "bool" else (cl.DESKTOP_SERVER_CHOICES if typ == "desktop_server" else None)
+            spec = cat.get(key, {})
+            suggest = [x for x in dict.fromkeys([*spec.get("suggest", []), "Enabled", "Disabled",
+                                                  "Not Configured", "N/A"]) if x]
+            if key.endswith(".name"):
+                suggest = []                                    # a policy name: free text
+            svc = service_of(key, ids)
+            if svc and key in cat:                           # the rule pack's wording, also for kept rows
+                section, setting, recommended = cat[key]["section"], cat[key]["setting"], cat[key]["recommended"]
+            if svc and " - " in section:
+                section = section.split(" - ", 1)[1]            # inside the service's own card
+            return {"key": key, "section": section, "setting": setting, "recommended": recommended,
+                    "deployed": deployed, "notes": notes, "where": where, "prefilled": prefilled, "type": typ,
+                    "choices": choices, "suggest": suggest, "svc": svc}
+
         ws = load_workbook(path)[cl.SHEET]
         rows = []
         for r in ws.iter_rows(min_row=2, values_only=True):
             if not r[0]:
                 continue
-            typ = cat.get(r[0], {}).get("type", "text")
-            choices = cl.BOOL_CHOICES if typ == "bool" else (cl.DESKTOP_SERVER_CHOICES if typ == "desktop_server" else None)
-            spec = cat.get(r[0], {})
-            suggest = [x for x in dict.fromkeys([*spec.get("suggest", []), "Enabled", "Disabled",
-                                                  "Not Configured", "N/A"]) if x]
-            rows.append({"key": r[0], "section": r[1] or "", "setting": r[2] or "", "recommended": r[3] or "",
-                         "deployed": "" if r[4] is None else str(r[4]), "notes": r[5] or "", "where": r[6] or "",
-                         "prefilled": (r[7] if len(r) > 7 else None) or "", "type": typ, "choices": choices,
-                         "suggest": suggest})
+            rows.append(row(r[0], r[1] or "", r[2] or "", r[3] or "", "" if r[4] is None else str(r[4]),
+                            r[5] or "", r[6] or "", (r[7] if len(r) > 7 else None) or ""))
+        if ids:
+            have = {r["key"] for r in rows}
+            for key, spec in cat.items():               # services not reviewed yet: blank rows
+                if key not in have and service_of(key, ids):
+                    rows.append(row(key, spec.get("section", ""), spec.get("setting", ""),
+                                    spec.get("recommended", "")))
+            order = {k: i for i, k in enumerate(cat)}
+            rows.sort(key=lambda r: (ids.index(r["svc"]) + 1 if r["svc"] else 0, order.get(r["key"], 1e9)))
         return rows
 
     def _not_captured(folder: Path) -> list[str]:
@@ -808,7 +853,15 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         rest = [r for r in rows if r not in first]
         blanks = sum(1 for r in rows if not r["deployed"])
         prof = _read_profile(folder)
+        choices_ = service_choices((prof.get("options") or {}).get("rules", "apexone_sep"))
+        chosen = chosen_services({"options": prof.get("options")}, (prof.get("options") or {}).get("rules", "cecp")) \
+            if choices_ else []
+        cards = [{"id": c["id"], "label": c["label"], "group": c["group"], "title": c["name"],
+                  "rows": [r for r in rest if r["svc"] == c["id"]]} for c in choices_]
+        if choices_:
+            rest = [r for r in rest if not r["svc"]]
         return render(request, "checklist.html", url=_job_url(folder), first=first, rest=rest, blanks=blanks,
+                      services=choices_, chosen=chosen, cards=cards,
                       built=(folder / ".not_captured.json").exists(), st=client_status(folder),
                       prof=prof, quarter=quarter_of(prof), short=product_short(prof), active="clients")
 
@@ -820,6 +873,23 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         if not path.exists():
             raise HTTPException(404, "checklist not created yet")
         form = await request.form()
+        prof = _read_profile(folder)
+        rules_name = (prof.get("options") or {}).get("rules", "apexone_sep")
+        picked = None
+        if service_choices(rules_name) and form.get("_svc_form"):
+            picked = chosen_services(dict(form), rules_name)
+            if not picked:
+                raise HTTPException(400, "Select at least one service the client has.")
+        services_changed = picked is not None and picked != chosen_services({"options": prof.get("options")},
+                                                                            rules_name)
+        if services_changed:
+            prof.setdefault("options", {})["scopes"] = picked
+            prof["options"].pop("services", None)
+            _write_profile(folder, prof)
+            try:                                     # rows of newly picked services, answers kept
+                make_checklist(folder / "profile.yaml", sync=True, quiet=True)
+            except (SystemExit, Exception):
+                pass
         wb = load_workbook(path)
         ws = wb[cl.SHEET]
         changed = 0
@@ -836,8 +906,10 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
             tmp = folder / ".checklist-saving.xlsx"
             wb.save(tmp)
             tmp.replace(path)
+        if changed or services_changed:
             _go(folder)
-        return RedirectResponse(f"{_job_url(folder)}?saved={changed}", status_code=303)
+        return RedirectResponse(f"{_job_url(folder)}?saved={changed}{'&services=1' if services_changed else ''}",
+                                status_code=303)
 
     # ---------------- CECP service tables -----------------------------------
     @app.get("/cecp/services", response_class=HTMLResponse)

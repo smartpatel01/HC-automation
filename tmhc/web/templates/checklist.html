@@ -5,13 +5,21 @@
 <p class="sub">Settings the policy export and logs don't cover. Values read from screenshots are pre-filled - check them. Fill what you know and save; the report rebuilds by itself. A blank field shows as "Not captured" in the report.
 {% if st.status in ('building','queued') %}<br><b>The report is building now</b> - you can fill and save already; it rebuilds again with your values.{% endif %}</p>
 <form method="post" action="{{ url }}/checklist">
-{% if first %}<div class="card" style="padding:0;border-color:var(--amber)"><div style="padding:14px 16px 4px"><h2 style="margin:0">Not captured in the last report ({{ first|length }})</h2>
+{% if services %}<div class="card svc-card-pick"><h2 style="margin:0 0 4px">Services the client has</h2>
+<p class="muted" style="margin:0 0 12px">Select the services this client uses &ndash; only their tables are shown below and put in the report. Saving with a different selection rebuilds the report with those service tables.</p>
+{% set svc_list = services %}{% set svc_on = chosen %}{% set svc_toggle = true %}{% include "_services.html" %}
+<p class="svc-changed msg warn" hidden style="margin:12px 0 0"><span>Service selection changed &ndash; <b>Save and rebuild report</b> (bottom of the page) to apply it.</span></p></div>{% endif %}
+{% if first %}<div class="card" style="padding:0;border-color:var(--amber)"><div style="padding:14px 16px 4px"><h2 style="margin:0">Not captured in the last report (<span data-count>{{ first|length }}</span>)</h2>
 <p class="muted" style="margin:4px 0 8px">These rows say "Not captured" in the report right now.</p></div><table>
 <tr><th>Setting</th><th>Trend recommended</th><th>Deployed</th><th>Where in the console</th></tr>
 {% for r in first %}{% set loop_id = 'f' ~ loop.index %}{% include "_clrow.html" %}{% endfor %}</table></div>
 {% elif built %}<p class="msg ok">Nothing is "Not captured" in the last report.</p>{% endif %}
-<div class="card" style="padding:0"><div style="padding:14px 16px 4px"><h2 style="margin:0">{{ 'All other settings' if first else 'All settings' }}</h2></div><table>
+{% if rest %}<div class="card" style="padding:0"><div style="padding:14px 16px 4px"><h2 style="margin:0">{{ ('General settings' if services else 'All other settings') if first or services else 'All settings' }}</h2></div><table>
 <tr><th>Setting</th><th>Trend recommended</th><th>Deployed</th><th>Where in the console</th></tr>
 {% set ns = namespace(sec='') %}{% for r in rest %}{% if r.section != ns.sec %}{% set ns.sec = r.section %}<tr class="cl-sec"><td colspan="4">{{ r.section }}</td></tr>{% endif %}
-{% set loop_id = 'r' ~ loop.index %}{% include "_clrow.html" %}{% endfor %}</table></div>
+{% set loop_id = 'r' ~ loop.index %}{% include "_clrow.html" %}{% endfor %}</table></div>{% endif %}
+{% for c in cards %}<div class="card svc-table-card" style="padding:0" data-svc="{{ c.id }}"><div style="padding:14px 16px 4px"><div class="svc-g">{{ c.group }}</div><h2 style="margin:0">{{ c.label }} <span class="muted" style="font-weight:400;font-size:13px">&middot; {{ c.rows|length }} settings</span></h2></div><table>
+<tr><th>Setting</th><th>Trend recommended</th><th>Deployed</th><th>Where in the console</th></tr>
+{% set ns = namespace(sec='') %}{% for r in c.rows %}{% if r.section != ns.sec %}{% set ns.sec = r.section %}<tr class="cl-sec"><td colspan="4">{{ r.section }}</td></tr>{% endif %}
+{% set loop_id = c.id ~ loop.index %}{% include "_clrow.html" %}{% endfor %}</table></div>{% endfor %}
 <div class="actions"><button class="btn">Save and rebuild report</button><a class="btn ghost" href="{{ url }}/download/checklist">Download as Excel</a></div></form>{% endblock %}

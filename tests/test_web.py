@@ -215,22 +215,81 @@ def test_delete_report_and_client(site):
     assert r.headers["location"] == "/clients" and not (inbox / "Echo Ltd").exists()
 
 
-def test_cecp_service_tables_page_and_google_option(site):
+def test_cecp_service_tables_page_and_service_buttons(site):
     client, cfg_path, inbox = site
     _login(client)
     r = client.get("/cecp/services")
     assert r.status_code == 200
-    for label in ("Exchange Online", "SharePoint Online", "OneDrive", "Microsoft Teams", "Gmail",
+    for label in ("Exchange Online", "Exchange Inline", "Teams Chat", "SharePoint Online", "OneDrive", "Microsoft Teams", "Gmail",
                   "Gmail Inline", "Google Drive"):
         assert label in r.text
     assert 'id="svc-gm"' in r.text and "Trend recommended" in r.text
-    assert "Google services in use" in client.get("/new?product=CECP").text
+    page = client.get("/new?product=CECP").text
+    assert "Services the client has" in page
+    for sid in ("exo", "exin", "exout", "spo", "odb", "teams", "tchat", "gm", "gmi", "gmo", "gdr"):
+        assert f'name="scope_{sid}"' in page                       # a button per service
+    import re
+    on = re.findall(r'name="scope_(\w+)" value="1" data-svc-id="\w+" checked', page)
+    assert on == ["exo", "spo", "odb", "teams"]                    # new client: Microsoft services
 
 
-def test_profile_keeps_ticked_google_services():
-    prof = webapp._profile_from_form({"client_name": "Acme", "product": "CECP", "svc_gm": "1", "svc_gdr": "1"},
-                                     {"defaults": {}}, {})
-    assert prof["options"]["services"] == ["gm", "gdr"]
+def test_profile_keeps_exact_service_selection():
+    form = {"client_name": "Acme", "product": "CECP", "_svc_form": "1", "scope_exo": "1", "scope_gm": "1",
+            "scope_gdr": "1"}
+    prof = webapp._profile_from_form(form, {"defaults": {}}, {})
+    assert prof["options"]["scopes"] == ["exo", "gm", "gdr"] and "services" not in prof["options"]
+    assert webapp._check_services(form, "CECP") is None
+    assert "at least one service" in webapp._check_services({"_svc_form": "1"}, "CECP")
+    # a form without the buttons (API / older page): the default Microsoft services
+    prof = webapp._profile_from_form({"client_name": "Acme", "product": "CECP"}, {"defaults": {}}, {})
+    assert prof["options"]["scopes"] == ["exo", "spo", "odb", "teams"]
+    # older profile with Google opt-ins keeps reviewing the same services
+    assert webapp.chosen_services({"options": {"rules": "cecp", "services": ["gm"]}}) == [
+        "exo", "spo", "odb", "teams", "gm"]
     sep = webapp._profile_from_form({"client_name": "Acme", "product": "SEP", "latest_agent_build": "14.0.1"},
                                     {"defaults": {}}, {})
-    assert "services" not in sep["options"]
+    assert "services" not in sep["options"] and "scopes" not in sep["options"]
+
+
+def test_cecp_service_buttons_on_new_report_and_checklist(site):
+    client, cfg_path, inbox = site
+    _login(client)
+    data = {"client_name": "Gmail Co", "product": "Cloud Email and Collaboration Protection", "_svc_form": "1"}
+    r = client.post("/new", data=data, files={"logs_zip": ("logs.zip", _logs_zip())})
+    assert "Select at least one service" in r.text                # nothing selected: refused
+    data.update({"scope_exo": "1", "scope_gm": "1"})
+    r = client.post("/new", data=data, files={"logs_zip": ("logs.zip", _logs_zip())}, follow_redirects=False)
+    assert r.status_code == 303
+    folder = next((inbox / "Gmail Co").glob("CECP Q* *"))
+    prof = yaml.safe_load((folder / "profile.yaml").read_text())
+    assert prof["options"]["scopes"] == ["exo", "gm"]
+    url = r.headers["location"]
+    assert (folder / "checklist.xlsx").exists()
+    from tmhc import checklist as cl
+    keys = set(cl.read_values(folder / "checklist.xlsx"))
+    assert "gm.asp" in keys and "gm.name" in keys and not any(k.startswith(("spo.", "gdr.")) for k in keys)
+    page = client.get(url + "/checklist").text
+    assert "Services the client has" in page
+    for sid in ("exo", "exin", "exout", "spo", "odb", "teams", "tchat", "gm", "gmi", "gmo", "gdr"):
+        assert f'class="card svc-table-card" style="padding:0" data-svc="{sid}"' in page   # every table
+    assert 'name="scope_gm" value="1" data-svc-id="gm" checked' in page
+    assert 'name="scope_gdr" value="1" data-svc-id="gdr" >' in page or 'data-svc-id="gdr" >' in page
+    # switch Google Drive on (and Gmail off) while filling in: profile, checklist rows and a rebuild
+    form = {"_svc_form": "1", "scope_exo": "1", "scope_gdr": "1", "v::gm.asp": "Enabled",
+            "v::gdr.fb": "Disabled", "v::gdr.name": "Drive Policy"}
+    r = client.post(url + "/checklist", data=form, follow_redirects=False)
+    assert r.status_code == 303 and "services=1" in r.headers["location"]
+    prof = yaml.safe_load((folder / "profile.yaml").read_text())
+    assert prof["options"]["scopes"] == ["exo", "gdr"]
+    vals = cl.read_values(folder / "checklist.xlsx")
+    assert vals["gdr.fb"]["deployed"] == "Disabled" and vals["gdr.name"]["deployed"] == "Drive Policy"
+    # Gmail answer typed earlier is kept although Gmail is off now
+    client.post(url + "/checklist", data={"_svc_form": "1", "scope_exo": "1", "scope_gm": "1", "scope_gdr": "1",
+                                          "v::gm.asp": "Enabled"})
+    client.post(url + "/checklist", data={"_svc_form": "1", "scope_exo": "1", "scope_gdr": "1"})
+    assert cl.read_values(folder / "checklist.xlsx")["gm.asp"]["deployed"] == "Enabled"
+    assert client.post(url + "/checklist", data={"_svc_form": "1"}).status_code == 400
+    # next quarter for this client starts with the same services
+    nxt = client.get("/new?product=CECP&client=Gmail%20Co").text
+    import re
+    assert re.findall(r'name="scope_(\w+)" value="1" data-svc-id="\w+" checked', nxt) == ["exo", "gdr"]

@@ -9,15 +9,20 @@ in the wording of the analysts' reports ("Enabled without password",
 from __future__ import annotations
 
 import datetime as dt
+import re
 
 from ..models import Fact, HealthCheck, Source
 
 SERVICES = [("exo", "Exchange Online"), ("odb", "OneDrive"), ("spo", "SharePoint Online"),
             ("teams", "Microsoft Teams"), ("gm", "Gmail"), ("gdr", "Google Drive")]
-COLLAB = ("spo", "odb", "teams", "gdr")                 # file-sharing policies (monitor-only logic)
+COLLAB = ("spo", "odb", "teams", "tchat", "gdr")                 # file-sharing policies (monitor-only logic)
 GMAIL = ("gm", "gmi", "gmo")                            # Gmail, Gmail inline inbound / outbound
-POLICIES = ("exo",) + GMAIL + COLLAB
+EXCHANGE_INLINE = ("exin", "exout")                     # Exchange Online inline inbound / outbound
+POLICIES = ("exo",) + EXCHANGE_INLINE + GMAIL + COLLAB
 DEFAULT_NAMES = {"exo": "Default Exchange Policy ATP",
+                 "exin": "Exchange Online (Inline Mode) Policy ATP - Inbound",
+                 "exout": "Exchange Online (Inline Mode) Policy ATP - Outbound",
+                 "tchat": "Default Microsoft Teams chat Policy ATP (Monitor Only)",
                  "spo": "Default SharePoint Online Policy ATP (Monitor Only)",
                  "odb": "Default OneDrive Policy ATP (Monitor Only)",
                  "teams": "Default Microsoft Teams Policy ATP (Monitor Only)",
@@ -26,6 +31,42 @@ DEFAULT_NAMES = {"exo": "Default Exchange Policy ATP",
                  "gmo": "Gmail (Inline Mode) - Outbound Protection Policy",
                  "gdr": "Default Google Drive Policy ATP (Monitor Only)"}
 MONITOR_PASS = "Pass (Monitor Only Policy)"
+# service name per policy, for the Services row when no service page / PDF was captured
+SERVICE_OF = {"exo": "Exchange Online", "exin": "Exchange Online (Inline Mode)", "exout": "Exchange Online (Inline Mode)",
+              "spo": "SharePoint Online", "odb": "OneDrive", "teams": "Microsoft Teams", "tchat": "Teams Chat",
+              "gm": "Gmail", "gmi": "Gmail (Inline Mode)", "gmo": "Gmail (Inline Mode)", "gdr": "Google Drive"}
+# order of the Services row / executive summary, as in the analysts' reports
+SERVICE_ORDER = ["Exchange Online", "Exchange Online (Inline Mode)", "OneDrive", "SharePoint Online", "Microsoft Teams",
+                 "Teams Chat", "Gmail", "Gmail (Inline Mode)", "Google Drive"]
+MONITOR_PASS_EXO = "Pass (Monitor only Policy)"
+VA_RISKS = ["High Risk", "Medium Risk", "Low Risk", "Unrated"]
+MS_THREATS = ["Active content", "Virus", "Worms / Trojans", "Packed files", "Other malicious code",
+              "Spyware / Grayware", "Ransomware"]         # unscannable / oversize files have their own gap
+
+
+def set_to_pass(text: str, names: list[str]) -> list[str]:
+    """Which of `names` an action list sets to Pass ("Low Risk: Pass", "Worms / Trojans : Pass" ...)."""
+    out = []
+    for n in names:
+        pat = r"\s*/\s*".join(re.escape(part.strip()) for part in n.split("/"))
+        if re.search(pat + r"\s*:\s*pass\b", str(text), re.I):
+            out.append(n)
+    return out
+
+
+def license_entries(text: str) -> list[tuple[dt.date, str]]:
+    """Several licences in one field: "2027-10-06 (500 units); 2027-12-03 (250 units)" -> [(date, units)]."""
+    from .evaluate import _to_date
+    out = []
+    for piece in re.split(r"[;\n]|\band\b", str(text)):
+        m = re.search(r"\d{4}-\d{2}-\d{2}|\d{1,2}[ /-][A-Za-z]{3,9}[ /-]\d{4}|\d{1,2}/\d{1,2}/\d{4}", piece)
+        d = _to_date(m.group(0).replace("-", " ") if m and not re.match(r"\d{4}-", m.group(0)) else
+                     (m.group(0) if m else "")) if m else None
+        if d is None:
+            continue
+        u = re.search(r"(\d[\d,]*)\s*(?:units?|seats?|users?)", piece, re.I)
+        out.append((d, u.group(1) if u else ""))
+    return out
 
 
 def _add(hc: HealthCheck, key: str, value, display: str, like: Fact | None, note: str,
@@ -45,6 +86,14 @@ def derive(hc: HealthCheck) -> None:
     m = hc.metrics
 
     exp = f("license.expiry")
+    entries = license_entries(exp.value) if exp is not None else []
+    if len(entries) > 1:                      # several licences: earliest expiry decides the status
+        entries.sort()
+        disp = "\n".join(f"{d:%d %b %Y}" + (f" ({u} units)" if u else "") for d, u in entries)
+        hc.facts["license.expiry"] = exp = Fact(key="license.expiry", value=entries[0][0].isoformat(), display=disp,
+                                                 source=exp.source, confidence=exp.confidence,
+                                                 evidence=f"{exp.evidence or ''}; {len(entries)} licences")
+        m["license_entries"] = [(f"{d:%d %b %Y}", u) for d, u in entries]
     if exp:
         try:
             d = dt.date.fromisoformat(str(exp.value))
@@ -68,8 +117,23 @@ def derive(hc: HealthCheck) -> None:
         names = [n for _, n in SERVICES if n in m["services"]]
         _add(hc, "cecp.services", bool(names), ", ".join(names), None, "monthly report PDF")
         on = [(sid, n) for sid, n in SERVICES if n in names]
-    m["services_list"] = [n for _, n in on]
-    m["services_sentence"] = _join_bold([n for _, n in on])
+    elif m.get("scope_ids"):
+        # nothing captured: the services picked for this report (the analyst's choice)
+        names = sorted(dict.fromkeys(SERVICE_OF[s] for s in m["scope_ids"] if s in SERVICE_OF),
+                       key=lambda n: SERVICE_ORDER.index(n))
+        hc.add_fact(Fact(key="cecp.services", value=bool(names), display=", ".join(names), source=Source.MANUAL,
+                         evidence="services selected for this report"))
+        on = [(sid, n) for sid, n in SERVICES if n in names]
+    names = [n for _, n in on]
+    # inline-mode policies and Teams Chat are not on the service status page: add the selected ones
+    extra = [SERVICE_OF[s] for s in m.get("scope_ids") or [] if s in ("exin", "exout", "tchat", "gmi", "gmo")]
+    names = sorted(dict.fromkeys(names + extra), key=lambda n: SERVICE_ORDER.index(n) if n in SERVICE_ORDER else 99)
+    cur = f("cecp.services")
+    if extra and cur is not None and cur.source != Source.MANUAL:      # read from evidence: complete it
+        _add(hc, "cecp.services", True, ", ".join(names), cur, "service status page + selected inline / chat "
+             "policies", force=True)
+    m["services_list"] = names
+    m["services_sentence"] = _join_bold(names)
 
     # ---- global lists ----------------------------------------------------------
     lists = [x for x in (f("cecp.lists.approved_header"), f("cecp.lists.blocked")) if x is not None]
@@ -87,7 +151,7 @@ def derive(hc: HealthCheck) -> None:
         _add(hc, "cecp.pwd_display", pwd.value, txt, pwd, "attachment password guessing")
 
     # ---- DLP ---------------------------------------------------------------------
-    dlp = {k: f(f"cecp.dlp.{k}") for k in ("exo", "collab")}
+    dlp = {k: f(f"cecp.dlp.{k}") for k in ("exo", "collab", "google")}
     for k, x in dlp.items():
         if x is not None:
             enabled = str(x.value).lower() in ("enabled", "partially enabled", "true")
@@ -100,6 +164,7 @@ def derive(hc: HealthCheck) -> None:
         _add(hc, "cecp.dlp_any", any_on, "Enabled" if any_on else "Disabled", seen[0], "DLP policy lists")
     m.setdefault("dlp_exo_line", "Policy is not enabled for all users of Data Loss Prevention.")
     m.setdefault("dlp_collab_line", "Policy is not enabled for Data Loss Prevention.")
+    m.setdefault("dlp_google_line", "Policy is not enabled for Data Loss Prevention.")
 
     # ---- per policy ------------------------------------------------------------------
     for p in POLICIES:
@@ -124,6 +189,19 @@ def derive(hc: HealthCheck) -> None:
         if va is not None and not va.value:
             for k in ("va.monitor", "va.apply", "va.actions"):
                 _add(hc, f"{p}.{k}", None, "N/A", va, f"{p}.va is off", force=True)
+
+    exo_name, exo_mon = f("exo.name"), f("exo.monitor_only")
+    if exo_mon is None and exo_name is not None:
+        _add(hc, "exo.monitor_only", "monitor only" in exo_name.display.lower(),
+             "Monitor only" if "monitor only" in exo_name.display.lower() else "Enforced", exo_name, "policy name")
+        exo_mon = f("exo.monitor_only")
+    if exo_mon is not None and exo_mon.value:
+        for k in ("ms.actions", "wrs.actions", "va.actions"):
+            _add(hc, f"exo.{k}", "Pass", MONITOR_PASS_EXO, exo_mon, "monitor-only policy: actions are Pass",
+                 force=True)                           # configured actions are not taken in monitor-only mode
+        toc = f("exo.wrs.toc")
+        if toc is not None and not toc.value and "monitor" not in toc.display.lower():
+            _add(hc, "exo.wrs.toc", False, "Disabled(monitor only)", toc, "monitor-only policy", force=True)
 
     for p in COLLAB:
         name, desc = f(f"{p}.name"), f(f"{p}.description")
@@ -158,11 +236,24 @@ def derive(hc: HealthCheck) -> None:
              any_apply[0], "Apply to of ASP / WRS / VA")
     m["exo_incoming_modules"] = _join_plain(partial)
     m["exo_incoming_modules_bold"] = _join_bold(partial, glue=" and ")
-    unsc, size = f("exo.ms.act_unscannable"), f("exo.ms.act_size")
-    passing = [x for x in (unsc, size) if x is not None and str(x.value).lower() == "pass"]
-    if unsc is not None or size is not None:
-        _add(hc, "exo.ms.unscannable_ok", not passing, "Pass" if passing else "Configured", unsc or size,
-             "unscannable / oversize actions")
+    for p in ("exo", "exin", "gm", "gmi"):       # inbound: Low Risk / Unrated should be Tag Subject
+        va = f(f"{p}.va.actions")
+        if va is not None:
+            risks = set_to_pass(va.display, ["Low Risk", "Unrated"])
+            _add(hc, f"{p}.va.pass_ok", not risks, " & ".join(risks) if risks else "Configured", va,
+                 "Virtual Analyzer actions", force=True)
+    for p in ("exout", "gmo"):                  # outbound: no threat type left at Pass
+        ms = f(f"{p}.ms.actions")
+        if ms is not None:
+            threats = set_to_pass(ms.display, MS_THREATS)
+            _add(hc, f"{p}.ms.pass_ok", not threats, ", ".join(threats) if threats else "Configured", ms,
+                 "Malware Scanning actions", force=True)
+    for p in ("exo",) + GMAIL:
+        unsc, size = f(f"{p}.ms.act_unscannable"), f(f"{p}.ms.act_size")
+        passing = [x for x in (unsc, size) if x is not None and str(x.value).lower() == "pass"]
+        if unsc is not None or size is not None:
+            _add(hc, f"{p}.ms.unscannable_ok", not passing, "Pass" if passing else "Configured", unsc or size,
+                 "unscannable / oversize actions")
 
 
 def _join_plain(items: list[str]) -> str:

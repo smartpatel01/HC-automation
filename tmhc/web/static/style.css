@@ -257,3 +257,19 @@ input[type=text],input[type=date],input[type=password],input[type=search],select
 .rtitle{font-weight:700;color:var(--navy);font-size:13.5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rtop .pill{padding:1px 8px;font-size:11px}
 .rcard .muted.small-text{margin-top:3px}
+/* service buttons (CECP: which services the client has) */
+.svc-pick{display:flex;flex-direction:column;gap:10px}
+.svc-group{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.svc-g{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--mute);font-weight:700;min-width:200px}
+.svc-btns{display:flex;flex-wrap:wrap;gap:8px}
+label.svc-btn{position:relative;display:inline-block;margin:0;cursor:pointer}
+.svc-btn input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.svc-btn span{display:inline-flex;align-items:center;gap:7px;padding:8px 15px;border:1.5px solid #cdd6e0;border-radius:999px;background:#fff;color:var(--navy);font-size:13px;font-weight:600;transition:background .12s,border-color .12s,color .12s}
+.svc-btn svg{width:14px;height:14px;display:none}
+.svc-btn:hover span{border-color:var(--teal);color:var(--teal-d)}
+.svc-btn input:checked+span{background:var(--teal);border-color:var(--teal);color:#fff}
+.svc-btn input:checked+span svg{display:inline}
+.svc-btn input:focus-visible+span{outline:3px solid rgba(19,161,155,.3);outline-offset:1px}
+.svc-btn input:disabled+span{opacity:.5;cursor:not-allowed}
+.svc-none{margin:4px 0 0}
+.svc-table-card .svc-g{min-width:0;margin-bottom:2px}
