@@ -159,6 +159,8 @@ policy:
         - {component: Apply to, recommended: All Messages, key: exo.va.apply, check: {equals: All}, fail: info}
         - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject",
            key: exo.va.actions, check: info}
+        - {component: Low Risk / Unrated action, recommended: Tag Subject, key: exo.va.pass_ok, check: enabled, show: false, ask: false,
+           gap: "Virtual Analyzer action for {deployed} is set to Pass. Recommended to configure it as Tag Subject so users are aware of potential risks in emails."}
     - heading: Correlated Intelligence
       only: [exo]
       rows:
@@ -256,6 +258,8 @@ policy:
         - {component: Collect Suspicious file, recommended: Enable, key: '{p}.ms.collect', check: enabled, only: [gm, gmi, gmo]}
         - {component: Action, recommended: TrendAI™ recommended action or Custom, key: '{p}.ms.actions', check: {contains: [Quarantine, Delete]}, only: [gm, gmi, gmo]}
         - {component: Unscannable / oversize files, recommended: Quarantine, key: '{p}.ms.unscannable_ok', check: enabled, show: false, gap: "In Malware Scanning action for Unscannable compressed files and Size of the mail attachment exceeds 150 MB are currently configured as Pass. It is recommended to configure it as Quarantine to prevent any threat from reaching users.", only: [gm, gmi, gmo]}
+        - {component: Actions set to Pass, recommended: Quarantine, key: '{p}.ms.pass_ok', check: enabled, show: false, ask: false, only: [gmo],
+           gap: "In Malware Scanning, some detection actions are configured as Pass ({deployed}). It is recommended to configure them as Quarantine, as per organizational requirements, to prevent emails containing malicious content from being sent to external recipients."}
     - heading: File Blocking
       only: [gm, gmi, gmo]
       rows:
@@ -290,6 +294,8 @@ policy:
     Low Risk: Tag Subject
 
     Unrated: Tag Subject', key: '{p}.va.actions', check: info, only: [gm, gmi, gmo]}
+        - {component: Low Risk / Unrated action, recommended: Tag Subject, key: '{p}.va.pass_ok', check: enabled, show: false, ask: false, only: [gm, gmi],
+           gap: "Virtual Analyzer action for {deployed} is set to Pass. Recommended to configure it as Tag Subject so users are aware of potential risks in emails."}
     - heading: Correlated Intelligence
       only: [gm, gmi]
       rows:
@@ -336,6 +342,8 @@ policy:
         - {component: Detect Active Content in other files, recommended: Enabled, key: '{p}.ms.ac_other', check: enabled,
            gap: "In Malware Scanning, ‘Detect active content in other file format’ is disabled, recommended to enable it which detects active content in other attached files in email."}
         - {component: Action, recommended: TrendAI™ recommended action or Custom, key: '{p}.ms.actions', check: {contains: [Quarantine, Delete]}}
+        - {component: Actions set to Pass, recommended: Quarantine, key: '{p}.ms.pass_ok', check: enabled, show: false, ask: false, only: [exout],
+           gap: "In Malware Scanning, some detection actions are configured as Pass ({deployed}). It is recommended to configure them as Quarantine, as per organizational requirements, to prevent emails containing malicious content from being sent to external recipients."}
     - heading: File Blocking
       only: [exin, exout]
       rows:
@@ -371,6 +379,8 @@ policy:
         - {component: Monitor Mode, recommended: Disable, key: '{p}.va.monitor', check: disabled,
            gap: "Virtual Analyzer is in monitor mode, recommended to disable monitor mode so the configured actions are taken."}
         - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: '{p}.va.actions', check: info}
+        - {component: Low Risk / Unrated action, recommended: Tag Subject, key: '{p}.va.pass_ok', check: enabled, show: false, ask: false, only: [exin],
+           gap: "Virtual Analyzer action for {deployed} is set to Pass. Recommended to configure it as Tag Subject so users are aware of potential risks in emails."}
     - heading: Correlated Intelligence
       only: [exin]
       rows:

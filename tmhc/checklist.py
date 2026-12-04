@@ -252,7 +252,8 @@ def read(path: str | Path, catalogue: dict[str, dict]) -> list[Fact]:
         if typ == "date":
             import datetime as _dt
             try:
-                display = _dt.date.fromisoformat(display[:10]).strftime("%d %B %Y")
+                if len(display.strip()) <= 10:       # one date; several licences stay as typed
+                    display = _dt.date.fromisoformat(display[:10]).strftime("%d %B %Y")
             except ValueError:
                 pass
         evidence = (f"checklist (corrected screenshot reading {prefilled!r})" if prefilled

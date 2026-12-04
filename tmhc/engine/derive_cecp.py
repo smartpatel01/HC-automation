@@ -9,6 +9,7 @@ in the wording of the analysts' reports ("Enabled without password",
 from __future__ import annotations
 
 import datetime as dt
+import re
 
 from ..models import Fact, HealthCheck, Source
 
@@ -38,6 +39,34 @@ SERVICE_OF = {"exo": "Exchange Online", "exin": "Exchange Online (Inline Mode)",
 SERVICE_ORDER = ["Exchange Online", "Exchange Online (Inline Mode)", "OneDrive", "SharePoint Online", "Microsoft Teams",
                  "Teams Chat", "Gmail", "Gmail (Inline Mode)", "Google Drive"]
 MONITOR_PASS_EXO = "Pass (Monitor only Policy)"
+VA_RISKS = ["High Risk", "Medium Risk", "Low Risk", "Unrated"]
+MS_THREATS = ["Active content", "Virus", "Worms / Trojans", "Packed files", "Other malicious code",
+              "Spyware / Grayware", "Ransomware"]         # unscannable / oversize files have their own gap
+
+
+def set_to_pass(text: str, names: list[str]) -> list[str]:
+    """Which of `names` an action list sets to Pass ("Low Risk: Pass", "Worms / Trojans : Pass" ...)."""
+    out = []
+    for n in names:
+        pat = r"\s*/\s*".join(re.escape(part.strip()) for part in n.split("/"))
+        if re.search(pat + r"\s*:\s*pass\b", str(text), re.I):
+            out.append(n)
+    return out
+
+
+def license_entries(text: str) -> list[tuple[dt.date, str]]:
+    """Several licences in one field: "2027-10-06 (500 units); 2027-12-03 (250 units)" -> [(date, units)]."""
+    from .evaluate import _to_date
+    out = []
+    for piece in re.split(r"[;\n]|\band\b", str(text)):
+        m = re.search(r"\d{4}-\d{2}-\d{2}|\d{1,2}[ /-][A-Za-z]{3,9}[ /-]\d{4}|\d{1,2}/\d{1,2}/\d{4}", piece)
+        d = _to_date(m.group(0).replace("-", " ") if m and not re.match(r"\d{4}-", m.group(0)) else
+                     (m.group(0) if m else "")) if m else None
+        if d is None:
+            continue
+        u = re.search(r"(\d[\d,]*)\s*(?:units?|seats?|users?)", piece, re.I)
+        out.append((d, u.group(1) if u else ""))
+    return out
 
 
 def _add(hc: HealthCheck, key: str, value, display: str, like: Fact | None, note: str,
@@ -57,6 +86,14 @@ def derive(hc: HealthCheck) -> None:
     m = hc.metrics
 
     exp = f("license.expiry")
+    entries = license_entries(exp.value) if exp is not None else []
+    if len(entries) > 1:                      # several licences: earliest expiry decides the status
+        entries.sort()
+        disp = "\n".join(f"{d:%d %b %Y}" + (f" ({u} units)" if u else "") for d, u in entries)
+        hc.facts["license.expiry"] = exp = Fact(key="license.expiry", value=entries[0][0].isoformat(), display=disp,
+                                                 source=exp.source, confidence=exp.confidence,
+                                                 evidence=f"{exp.evidence or ''}; {len(entries)} licences")
+        m["license_entries"] = [(f"{d:%d %b %Y}", u) for d, u in entries]
     if exp:
         try:
             d = dt.date.fromisoformat(str(exp.value))
@@ -199,6 +236,18 @@ def derive(hc: HealthCheck) -> None:
              any_apply[0], "Apply to of ASP / WRS / VA")
     m["exo_incoming_modules"] = _join_plain(partial)
     m["exo_incoming_modules_bold"] = _join_bold(partial, glue=" and ")
+    for p in ("exo", "exin", "gm", "gmi"):       # inbound: Low Risk / Unrated should be Tag Subject
+        va = f(f"{p}.va.actions")
+        if va is not None:
+            risks = set_to_pass(va.display, ["Low Risk", "Unrated"])
+            _add(hc, f"{p}.va.pass_ok", not risks, " & ".join(risks) if risks else "Configured", va,
+                 "Virtual Analyzer actions", force=True)
+    for p in ("exout", "gmo"):                  # outbound: no threat type left at Pass
+        ms = f(f"{p}.ms.actions")
+        if ms is not None:
+            threats = set_to_pass(ms.display, MS_THREATS)
+            _add(hc, f"{p}.ms.pass_ok", not threats, ", ".join(threats) if threats else "Configured", ms,
+                 "Malware Scanning actions", force=True)
     for p in ("exo",) + GMAIL:
         unsc, size = f(f"{p}.ms.act_unscannable"), f(f"{p}.ms.act_size")
         passing = [x for x in (unsc, size) if x is not None and str(x.value).lower() == "pass"]

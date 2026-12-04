@@ -209,7 +209,15 @@ def cecp_findings(hc: HealthCheck) -> list[str]:
     m, f = hc.metrics, hc.get
     out: list[str] = []
     exp, seats = f("license.expiry"), f("license.seats")
-    if exp:
+    if exp and len(m.get("license_entries") or []) > 1:     # several licences, latest first
+        prod = m.get("license_product") or "Email and Collaboration Security"
+        parts = []
+        for i, (when, u) in enumerate(reversed(m["license_entries"])):
+            units = f" with **{u}** units" if u else ""
+            parts.append(f"**TrendAI {prod}** License{units} valid till  **{when}**" if i == 0 else
+                         f"license{units} is valid till **{when}**")
+        out.append(" and ".join(parts) + ".")
+    elif exp:
         prod = m.get("license_product") or "Email and Collaboration Security"
         units = f" with **{seats.display}** units" if seats else ""
         when = m.get("license_valid_long") or _pretty_date(exp.value)

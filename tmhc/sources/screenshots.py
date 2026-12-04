@@ -202,6 +202,8 @@ def field_catalogue(rules: dict) -> dict[str, dict]:
         key = rule.get("key")
         if not key or key == "_always" or key.startswith(("inventory.", "logs.", "swp.inventory.")):
             return
+        if rule.get("ask") is False:                  # worked out from other settings, never asked
+            return
         if prefix:
             key = key.replace("{p}", prefix)
         typ, vocab = check_type(rule.get("check", "info"))

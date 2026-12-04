@@ -430,3 +430,43 @@ def test_learned_from_the_nov_2026_engagement_reports():
     assert "\t**Retro Scan & Auto Remediate** is disabled in Advanced Spam Protection and Web Reputation." in lines
     assert "\tAdvanced Spam Protection is currently disabled." in lines
     assert "\tPolicy is configured for selected users only." in lines
+
+
+def test_pass_actions_and_several_licences(tmp_path):
+    hc = HealthCheck(client_name="Acme", check_date="2026-11-01")
+    _facts(hc, {"exin.va.actions": ("x", "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Pass\nUnrated: Pass"),
+                "gm.va.actions": ("x", "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Pass"),
+                "exout.ms.actions": ("x", "Custom action: Active content: Pass Virus: Quarantine Worms / Trojans: Pass "
+                                          "Ransomware: Quarantine Unscannable compressed files: Pass"),
+                "gmo.ms.actions": ("x", "Virus: Quarantine\nRansomware: Quarantine")})
+    hc.add_fact(Fact(key="license.expiry", value="2027-10-06 (500 units); 2027-12-03 (250 units)",
+                     display="2027-10-06 (500 units); 2027-12-03 (250 units)", source=Source.MANUAL))
+    ids = ["exin", "exout", "gm", "gmo"]
+    hc.metrics["scope_ids"] = ids
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", scopes=ids))
+    texts = [g.text for g in hc.gaps_policy if not g.heading]
+    assert "Virtual Analyzer action for Low Risk & Unrated is set to Pass. Recommended to configure it as Tag " \
+           "Subject so users are aware of potential risks in emails." in texts
+    assert any(t.startswith("Virtual Analyzer action for Unrated is set to Pass") for t in texts)
+    assert any(t.startswith("In Malware Scanning, some detection actions are configured as Pass (Active content, "
+                            "Worms / Trojans)") for t in texts)
+    assert sum("some detection actions are configured as Pass" in t for t in texts) == 1    # gmo has none
+    lic = [r for r in hc.rows_server if r.key == "license.expiry"][0]
+    assert lic.deployed == "06 Oct 2027 (500 units)\n03 Dec 2027 (250 units)" and lic.status.value == "good"
+    from tmhc.render.docx_report import cecp_findings
+    assert cecp_findings(hc)[0] == ("**TrendAI Email and Collaboration Security** License with **250** units valid "
+                                    "till  **03 Dec 2027** and license with **500** units is valid till **06 Oct 2027**.")
+    from tmhc.sources import screenshots
+    cat = screenshots.field_catalogue(load_rules("cecp", scopes=ids))
+    assert not [k for k in cat if k.endswith("pass_ok")]                      # worked out, never asked
+    # a checklist answer with several licences is kept as typed
+    from tmhc import checklist
+    import openpyxl
+    path = tmp_path / "cl.xlsx"
+    checklist.write(path, {"license.expiry": {"type": "date", "section": "x", "setting": "License"}}, [])
+    wb = openpyxl.load_workbook(path)
+    wb["Checklist"].cell(row=2, column=checklist.COL_DEPLOYED).value = "2027-10-06 (500 units); 2027-12-03 (250 units)"
+    wb.save(path)
+    facts = checklist.read(path, {"license.expiry": {"type": "date"}})
+    assert facts[0].display == "2027-10-06 (500 units); 2027-12-03 (250 units)"
