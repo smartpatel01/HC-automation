@@ -322,15 +322,15 @@ def test_template_has_a_table_per_service():
     xml = d.element.xml
     for marker in ("{{m.exo_policy_name}}", "{{m.exin_policy_name}}", "{{m.exout_policy_name}}", "{{=exin.asp.bec}}",
                    "{{m.gm_policy_name}}", "{{m.gmi_policy_name}}",
-                   "{{m.gmo_policy_name}}", "{{m.gdr_policy_name}}", "{{=gm.asp.bec}}", "{{=gdr.va.action_state}}",
+                   "{{m.gmo_policy_name}}", "{{m.gdr_policy_name}}", "{{m.tchat_policy_name}}", "{{=tchat.wrs.dynamic}}", "{{=gm.asp.bec}}", "{{=gdr.va.action_state}}",
                    "{{m.dlp_google_line}}"):
         assert marker in xml
     # every Google rule row has a cell in the template and vice versa
     from tmhc.sources import screenshots
-    extra = ["exin", "exout", "gm", "gmi", "gmo", "gdr"]
+    extra = ["exin", "exout", "tchat", "gm", "gmi", "gmo", "gdr"]
     cat = screenshots.field_catalogue(load_rules("cecp", scopes=extra))
     import re
-    tokens = set(re.findall(r"\{\{=((?:exin|exout|gm|gmi|gmo|gdr)\.[a-z_.]+)\}\}", xml))
+    tokens = set(re.findall(r"\{\{=((?:exin|exout|tchat|gm|gmi|gmo|gdr)\.[a-z_.]+)\}\}", xml))
     shown = set()
     for sc in load_rules("cecp", scopes=extra)["policy"]["scopes"]:
         for g in load_rules("cecp", scopes=extra)["policy"]["groups"]:
@@ -385,4 +385,48 @@ def test_exchange_inline_policies():
     assert "Junk Email folder" in rows["exin.asp.actions"].recommended
     assert rows["exout.fb.type"].deployed == "N/A"
     heads = [g.text for g in hc.gaps_policy if g.heading]
-    assert "In Inbound Inline Policy:" in heads and hc.get("cecp.services").display == "Exchange Online"
+    assert "In Inbound Inline Policy:" in heads
+    assert hc.get("cecp.services").display == "Exchange Online, Exchange Online (Inline Mode)"
+
+
+def test_learned_from_the_nov_2026_engagement_reports():
+    """Exchange policy in Monitor Only mode, Exchange inline, Teams Chat, newer gap wording."""
+    hc = HealthCheck(client_name="Acme")
+    vals = {"exo.name": ("Default Exchange Policy ATP(Monitor Only)",) * 2, "exo.wrs.toc": (False, "Disabled"),
+            "exo.asp.retro": (False, "Disabled"), "exo.wrs.retro": (False, "Disabled"),
+            "exo.ms.actions": ("Quarantine", "Custom action: Virus: Quarantine"),
+            "exout.asp": (False, "Disabled"), "exout.wrs.attach": (False, "Disabled"),
+            "tchat.name": ("Default Microsoft Teams chat Policy ATP(Monitor Only)",) * 2, "tchat.fb": (False, "Disabled"),
+            "gm.target": ("Test User", "Test User"), "gmi.asp.level": ("Low", "Low"),
+            "gmi.asp.actions": ("Spam : Pass", "Spam : Pass\nMalicious content : Quarantine")}
+    for sid in ("exo", "odb", "spo", "teams"):
+        vals[f"cecp.svc.{sid}"] = (True, "Configured")
+    _facts(hc, vals)
+    ids = ["exo", "exin", "exout", "spo", "odb", "teams", "tchat", "gm", "gmi"]
+    hc.metrics["scope_ids"] = ids
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", scopes=ids))
+    rows = {r.key: r for r in hc.rows_policy if r.key}
+    assert rows["exo.ms.actions"].deployed == "Pass (Monitor only Policy)"
+    assert rows["exo.wrs.toc"].deployed == "Disabled(monitor only)"
+    assert rows["tchat.ms.action_state"].deployed == "Pass (Monitor Only Policy)" and "tchat.wrs.dynamic" in rows
+    assert rows["exin.target"].recommended == "Target Domain" and "exout.asp.actions" not in rows
+    assert "exin.ms.ac_other" in rows and "exin.wrs.toc" in rows and "exout.wrs.toc" not in rows
+    assert hc.get("cecp.services").display == ("Exchange Online, Exchange Online (Inline Mode), OneDrive, SharePoint "
+                                               "Online, Microsoft Teams, Teams Chat, Gmail (Inline Mode)")   # status page: no Gmail
+    gaps = [(g.heading, g.text) for g in hc.gaps_policy]
+    heads = [t for h, t in gaps if h]
+    assert heads[0] == "In Exchange Online - Default Exchange Policy ATP(Monitor Only):"
+    body = [t for h, t in gaps if not h]
+    assert body[0].startswith("The policy is currently configured in Monitor Only mode")
+    assert not any(t.startswith("In Web Reputation, the action is not configured") for t in body)   # monitor-only
+    assert any(t.startswith("Advanced Spam Protection is currently disabled; it is recommended") for t in body)
+    assert any(t.startswith("The policy is currently applied to Test User only") for t in body)
+    assert any(t.startswith("The Advanced Spam Protection detection level is set to Low") for t in body)
+    assert any(t.startswith("In Advanced Spam Protection, the action for Spam is configured as Pass") for t in body)
+    assert any("Teams chat" in h for h in heads)
+    from tmhc.render.docx_report import cecp_findings
+    lines = cecp_findings(hc)
+    assert "\t**Retro Scan & Auto Remediate** is disabled in Advanced Spam Protection and Web Reputation." in lines
+    assert "\tAdvanced Spam Protection is currently disabled." in lines
+    assert "\tPolicy is configured for selected users only." in lines

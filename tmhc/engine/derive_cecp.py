@@ -14,13 +14,14 @@ from ..models import Fact, HealthCheck, Source
 
 SERVICES = [("exo", "Exchange Online"), ("odb", "OneDrive"), ("spo", "SharePoint Online"),
             ("teams", "Microsoft Teams"), ("gm", "Gmail"), ("gdr", "Google Drive")]
-COLLAB = ("spo", "odb", "teams", "gdr")                 # file-sharing policies (monitor-only logic)
+COLLAB = ("spo", "odb", "teams", "tchat", "gdr")                 # file-sharing policies (monitor-only logic)
 GMAIL = ("gm", "gmi", "gmo")                            # Gmail, Gmail inline inbound / outbound
 EXCHANGE_INLINE = ("exin", "exout")                     # Exchange Online inline inbound / outbound
 POLICIES = ("exo",) + EXCHANGE_INLINE + GMAIL + COLLAB
 DEFAULT_NAMES = {"exo": "Default Exchange Policy ATP",
-                 "exin": "Exchange Online (Inline Mode) - Inbound Protection Policy",
-                 "exout": "Exchange Online (Inline Mode) - Outbound Protection Policy",
+                 "exin": "Exchange Online (Inline Mode) Policy ATP - Inbound",
+                 "exout": "Exchange Online (Inline Mode) Policy ATP - Outbound",
+                 "tchat": "Default Microsoft Teams chat Policy ATP (Monitor Only)",
                  "spo": "Default SharePoint Online Policy ATP (Monitor Only)",
                  "odb": "Default OneDrive Policy ATP (Monitor Only)",
                  "teams": "Default Microsoft Teams Policy ATP (Monitor Only)",
@@ -30,8 +31,13 @@ DEFAULT_NAMES = {"exo": "Default Exchange Policy ATP",
                  "gdr": "Default Google Drive Policy ATP (Monitor Only)"}
 MONITOR_PASS = "Pass (Monitor Only Policy)"
 # service name per policy, for the Services row when no service page / PDF was captured
-SERVICE_OF = {"exo": "Exchange Online", "exin": "Exchange Online", "exout": "Exchange Online", "spo": "SharePoint Online", "odb": "OneDrive", "teams": "Microsoft Teams",
-              "gm": "Gmail", "gmi": "Gmail", "gmo": "Gmail", "gdr": "Google Drive"}
+SERVICE_OF = {"exo": "Exchange Online", "exin": "Exchange Online (Inline Mode)", "exout": "Exchange Online (Inline Mode)",
+              "spo": "SharePoint Online", "odb": "OneDrive", "teams": "Microsoft Teams", "tchat": "Teams Chat",
+              "gm": "Gmail", "gmi": "Gmail (Inline Mode)", "gmo": "Gmail (Inline Mode)", "gdr": "Google Drive"}
+# order of the Services row / executive summary, as in the analysts' reports
+SERVICE_ORDER = ["Exchange Online", "Exchange Online (Inline Mode)", "OneDrive", "SharePoint Online", "Microsoft Teams",
+                 "Teams Chat", "Gmail", "Gmail (Inline Mode)", "Google Drive"]
+MONITOR_PASS_EXO = "Pass (Monitor only Policy)"
 
 
 def _add(hc: HealthCheck, key: str, value, display: str, like: Fact | None, note: str,
@@ -76,12 +82,21 @@ def derive(hc: HealthCheck) -> None:
         on = [(sid, n) for sid, n in SERVICES if n in names]
     elif m.get("scope_ids"):
         # nothing captured: the services picked for this report (the analyst's choice)
-        names = list(dict.fromkeys(SERVICE_OF[s] for s in m["scope_ids"] if s in SERVICE_OF))
+        names = sorted(dict.fromkeys(SERVICE_OF[s] for s in m["scope_ids"] if s in SERVICE_OF),
+                       key=lambda n: SERVICE_ORDER.index(n))
         hc.add_fact(Fact(key="cecp.services", value=bool(names), display=", ".join(names), source=Source.MANUAL,
                          evidence="services selected for this report"))
         on = [(sid, n) for sid, n in SERVICES if n in names]
-    m["services_list"] = [n for _, n in on]
-    m["services_sentence"] = _join_bold([n for _, n in on])
+    names = [n for _, n in on]
+    # inline-mode policies and Teams Chat are not on the service status page: add the selected ones
+    extra = [SERVICE_OF[s] for s in m.get("scope_ids") or [] if s in ("exin", "exout", "tchat", "gmi", "gmo")]
+    names = sorted(dict.fromkeys(names + extra), key=lambda n: SERVICE_ORDER.index(n) if n in SERVICE_ORDER else 99)
+    cur = f("cecp.services")
+    if extra and cur is not None and cur.source != Source.MANUAL:      # read from evidence: complete it
+        _add(hc, "cecp.services", True, ", ".join(names), cur, "service status page + selected inline / chat "
+             "policies", force=True)
+    m["services_list"] = names
+    m["services_sentence"] = _join_bold(names)
 
     # ---- global lists ----------------------------------------------------------
     lists = [x for x in (f("cecp.lists.approved_header"), f("cecp.lists.blocked")) if x is not None]
@@ -138,6 +153,19 @@ def derive(hc: HealthCheck) -> None:
             for k in ("va.monitor", "va.apply", "va.actions"):
                 _add(hc, f"{p}.{k}", None, "N/A", va, f"{p}.va is off", force=True)
 
+    exo_name, exo_mon = f("exo.name"), f("exo.monitor_only")
+    if exo_mon is None and exo_name is not None:
+        _add(hc, "exo.monitor_only", "monitor only" in exo_name.display.lower(),
+             "Monitor only" if "monitor only" in exo_name.display.lower() else "Enforced", exo_name, "policy name")
+        exo_mon = f("exo.monitor_only")
+    if exo_mon is not None and exo_mon.value:
+        for k in ("ms.actions", "wrs.actions", "va.actions"):
+            _add(hc, f"exo.{k}", "Pass", MONITOR_PASS_EXO, exo_mon, "monitor-only policy: actions are Pass",
+                 force=True)                           # configured actions are not taken in monitor-only mode
+        toc = f("exo.wrs.toc")
+        if toc is not None and not toc.value and "monitor" not in toc.display.lower():
+            _add(hc, "exo.wrs.toc", False, "Disabled(monitor only)", toc, "monitor-only policy", force=True)
+
     for p in COLLAB:
         name, desc = f(f"{p}.name"), f(f"{p}.description")
         monitor = None
@@ -171,11 +199,12 @@ def derive(hc: HealthCheck) -> None:
              any_apply[0], "Apply to of ASP / WRS / VA")
     m["exo_incoming_modules"] = _join_plain(partial)
     m["exo_incoming_modules_bold"] = _join_bold(partial, glue=" and ")
-    unsc, size = f("exo.ms.act_unscannable"), f("exo.ms.act_size")
-    passing = [x for x in (unsc, size) if x is not None and str(x.value).lower() == "pass"]
-    if unsc is not None or size is not None:
-        _add(hc, "exo.ms.unscannable_ok", not passing, "Pass" if passing else "Configured", unsc or size,
-             "unscannable / oversize actions")
+    for p in ("exo",) + GMAIL:
+        unsc, size = f(f"{p}.ms.act_unscannable"), f(f"{p}.ms.act_size")
+        passing = [x for x in (unsc, size) if x is not None and str(x.value).lower() == "pass"]
+        if unsc is not None or size is not None:
+            _add(hc, f"{p}.ms.unscannable_ok", not passing, "Pass" if passing else "Configured", unsc or size,
+                 "unscannable / oversize actions")
 
 
 def _join_plain(items: list[str]) -> str:

@@ -220,13 +220,13 @@ def test_cecp_service_tables_page_and_service_buttons(site):
     _login(client)
     r = client.get("/cecp/services")
     assert r.status_code == 200
-    for label in ("Exchange Online", "Exchange Inline", "SharePoint Online", "OneDrive", "Microsoft Teams", "Gmail",
+    for label in ("Exchange Online", "Exchange Inline", "Teams Chat", "SharePoint Online", "OneDrive", "Microsoft Teams", "Gmail",
                   "Gmail Inline", "Google Drive"):
         assert label in r.text
     assert 'id="svc-gm"' in r.text and "Trend recommended" in r.text
     page = client.get("/new?product=CECP").text
     assert "Services the client has" in page
-    for sid in ("exo", "exin", "exout", "spo", "odb", "teams", "gm", "gmi", "gmo", "gdr"):
+    for sid in ("exo", "exin", "exout", "spo", "odb", "teams", "tchat", "gm", "gmi", "gmo", "gdr"):
         assert f'name="scope_{sid}"' in page                       # a button per service
     import re
     on = re.findall(r'name="scope_(\w+)" value="1" data-svc-id="\w+" checked', page)
@@ -270,7 +270,7 @@ def test_cecp_service_buttons_on_new_report_and_checklist(site):
     assert "gm.asp" in keys and "gm.name" in keys and not any(k.startswith(("spo.", "gdr.")) for k in keys)
     page = client.get(url + "/checklist").text
     assert "Services the client has" in page
-    for sid in ("exo", "exin", "exout", "spo", "odb", "teams", "gm", "gmi", "gmo", "gdr"):
+    for sid in ("exo", "exin", "exout", "spo", "odb", "teams", "tchat", "gm", "gmi", "gmo", "gdr"):
         assert f'class="card svc-table-card" style="padding:0" data-svc="{sid}"' in page   # every table
     assert 'name="scope_gm" value="1" data-svc-id="gm" checked' in page
     assert 'name="scope_gdr" value="1" data-svc-id="gdr" >' in page or 'data-svc-id="gdr" >' in page

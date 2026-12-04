@@ -36,7 +36,8 @@ def _pretty_date(value) -> str:
 
 def _headline(text: str) -> str:
     """First clause of a gap sentence, for the executive summary bullets."""
-    cut = re.split(r",? recommended|\. It is recommended|\. Recommend|, Recommend", text, maxsplit=1)[0]
+    cut = re.split(r",? recommended|[;,]? and it is recommended|; recommended|\. It is recommended|\. Recommend|"
+                   r", Recommend|[;,] it is recommended", text, maxsplit=1)[0]
     return cut.rstrip(" .") + "."
 
 
@@ -99,6 +100,7 @@ CECP_EXEC_SKIP = ("asp.act_unusual", "ms.unscannable_ok", "wrs.exception")
 CECP_BLOCK_MARKERS = {"exo": "{{m.exo_policy_name}}", "exin": "{{m.exin_policy_name}}",
                       "exout": "{{m.exout_policy_name}}", "spo": "{{m.spo_policy_name}}",
                       "odb": "{{m.odb_policy_name}}", "teams": "{{m.teams_policy_name}}",
+                      "tchat": "{{m.tchat_policy_name}}",
                       "gm": "{{m.gm_policy_name}}", "gmi": "{{m.gmi_policy_name}}",
                       "gmo": "{{m.gmo_policy_name}}", "gdr": "{{m.gdr_policy_name}}"}
 
@@ -182,6 +184,16 @@ def _cecp_subs(gaps: list[Gap], m: dict) -> list[str]:
             continue
         elif k == "fb":
             out.append("**File Blocking** is disabled." if exo else "File Blocking is disabled.")
+        elif k in ("asp.retro", "wrs.retro"):
+            mods = [n for kk, n in (("asp.retro", "Advanced Spam Protection"), ("wrs.retro", "Web Reputation"))
+                    if kk in base]
+            done.update(("asp.retro", "wrs.retro"))
+            out.append("**Retro Scan & Auto Remediate** is disabled in " + " and ".join(mods) + ".")
+            continue
+        elif k == "ci":
+            out.append("**Correlated Intelligence** is disabled.")
+        elif k == "target":
+            out.append(f"Policy is configured for selected {'domains' if (g.key or '').startswith('ex') and not exo else 'users'} only.")
         elif k == "wrs.toc":
             out.append("In Web Reputation **Time Of Click** is disabled.")
         elif k == "monitor_only":

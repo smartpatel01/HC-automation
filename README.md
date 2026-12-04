@@ -310,10 +310,11 @@ Workload Protection policy export).
 
 ### CECP: which services the client has
 
-CECP has ten service tables: **Exchange Online, Exchange Inline – Inbound, Exchange Inline – Outbound,
-SharePoint Online, OneDrive, Microsoft Teams** (Exchange / Microsoft) and **Gmail, Gmail Inline – Inbound,
-Gmail Inline – Outbound, Google Drive** (Gmail / Google Workspace) - the *CECP All Service Table* reference plus the
-Exchange Online inline-mode protection policies, which have the same rows as the Gmail inline ones. Each report
+CECP has eleven service tables: **Exchange Online, Exchange Inline – Inbound, Exchange Inline – Outbound,
+SharePoint Online, OneDrive, Microsoft Teams, Teams Chat** (Exchange / Microsoft) and **Gmail, Gmail Inline –
+Inbound, Gmail Inline – Outbound, Google Drive** (Gmail / Google Workspace). Rows, recommended values and gap wording
+follow the analysts' reports (the *CECP All Service Table* reference, and the Oct / Nov 2026 engagement reports
+for Exchange inline mode, Teams Chat and an Exchange policy in Monitor Only mode). Each report
 reviews only the services the client has:
 
 * **Report details** (new report, or *Report details* on a report's page): click the service buttons under
@@ -330,14 +331,14 @@ and printed in its table heading. In `profile.yaml`:
 ```yaml
 options:
   rules: cecp
-  scopes: [exo, gm, gdr]      # exo exin exout spo odb teams gm gmi gmo gdr
+  scopes: [exo, gm, gdr]      # exo exin exout spo odb teams tchat gm gmi gmo gdr
 ```
 
 Profiles without `scopes` review the Microsoft four plus any ids in the older `services:` list. Screenshots of the
 Google consoles are not read automatically yet, so fill those in on the *Fill in settings* page. The **Service
 tables** button on the CECP dashboard tab (`/cecp/services`) shows the recommended settings of each service.
 
-The Exchange inline and Google tables in `cecp_report_template.docx` are made by `tools/add_cecp_service_tables.py`
+The Exchange inline, Teams Chat and Google tables in `cecp_report_template.docx` are made by `tools/add_cecp_service_tables.py`
 from the rule pack, in the style of the Teams table; run it again after changing those rows in `tmhc/rules/cecp.yaml`.
 
 ## Data handling

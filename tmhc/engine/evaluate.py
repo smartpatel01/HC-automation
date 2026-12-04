@@ -154,6 +154,9 @@ def run_check(check: Any, fact: Fact, hc: HealthCheck) -> Optional[bool]:
     if kind == "not_in":
         opts = {_norm(a) for a in arg}
         return not (_norm(v) in opts or _norm(d) in opts)
+    if kind == "not_contains":                      # e.g. "Spam : Pass" must not be in the actions
+        opts = arg if isinstance(arg, list) else [arg]
+        return not any(_norm(a) in _norm(d) or _norm(a) in _norm(v) for a in opts)
     if kind == "contains":
         opts = arg if isinstance(arg, list) else [arg]
         return any(_norm(a) in _norm(d) or _norm(a) in _norm(v) for a in opts)
@@ -250,6 +253,10 @@ class _Builder:
         # ---- gaps --------------------------------------------------------
         gap_text = rule.get("gap")
         fire = (result is False) or (rule.get("gap_always") and key == "_always")
+        if fire and rule.get("no_gap_if"):          # e.g. no action gap when the policy is monitor-only
+            cond = hc.get(rule["no_gap_if"])
+            if cond is not None and _truthy(cond.value):
+                fire = False
         if fire and rule.get("gap_shared"):
             gid = rule["gap_shared"]
             if gid not in self.shared:

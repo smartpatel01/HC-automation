@@ -5,7 +5,7 @@
 The template made from an analyst's report (tools/make_cecp_template.py) has
 the four Microsoft policy tables. This adds one table per extra service of
 the rule pack - Exchange Online Inline Inbound / Outbound right after the
-Exchange table; Gmail, Gmail Inline Inbound / Outbound and Google Drive after
+Exchange table; Teams Chat, Gmail, Gmail Inline Inbound / Outbound and Google Drive after
 the Microsoft Teams table - in the same house style: every row is cloned
 from the Teams table (header, red section row, setting row, DLP row), so the
 look matches exactly, and the rows / recommended values come from
@@ -37,10 +37,11 @@ from tmhc.render.docx_utils import paragraph_text, set_cell_text  # noqa: E402
 # id -> (heading label, heading end, caption, placed after the block of, DLP line).
 # Heading = label + bold policy-name token + end, formatted like the Exchange / Teams headings.
 EXTRA = {
-    "exin": ("Exchange Online (Inline Mode) \u2013 Inbound Protection Policy: ", "", "Exchange Inline Inbound Policy",
+    "exin": ("Exchange Online (Inline Mode) Inbound Policy: ", "", "Exchange Online Inline - Inbound Policy",
              "exo", "{{m.dlp_exo_line}}"),
-    "exout": ("Exchange Online (Inline Mode) \u2013 Outbound Protection Policy: ", "", "Exchange Inline Outbound Policy",
+    "exout": ("Exchange Online (Inline Mode) Outbound Policy: ", "", "Exchange Online Inline - Outbound Policy",
               "exo", "{{m.dlp_exo_line}}"),
+    "tchat": ("Teams Chat \u2013 ", " :", "Teams Chat Policy", "teams", "{{m.dlp_collab_line}}"),
     "gm": ("Gmail Policy ATP: ", "", "Gmail Policy", "teams", "{{m.dlp_google_line}}"),
     "gmi": ("Gmail (Inline Mode) \u2013 Inbound Protection Policy: ", "", "Gmail Inline Inbound Policy",
             "teams", "{{m.dlp_google_line}}"),
