@@ -296,3 +296,93 @@ def test_checklist_catalogue_follows_selected_services():
     full = screenshots.field_catalogue(load_rules("cecp", ["gm", "gdr"]))
     assert not [k for k in base if k.startswith(("gm.", "gdr."))]
     assert "gm.asp" in full and "gdr.fb" in full and not [k for k in full if k.startswith("gmi.")]
+
+
+# ---------------------------------------------------------------- service buttons: exact selection
+def test_exact_service_selection_and_rows_follow_the_service_table_doc():
+    r = load_rules("cecp", scopes=["gdr", "exo", "nonsense"])
+    assert [s["id"] for s in r["policy"]["scopes"]] == ["exo", "gdr"]          # report order
+    assert [s["id"] for s in load_rules("cecp", scopes=[])["policy"]["scopes"]] == ["exo", "spo", "odb", "teams"]
+    hc = HealthCheck(client_name="Acme")
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", scopes=["gm", "gmi", "gmo"]))
+    keys = {r.key for r in hc.rows_policy if r.key}
+    assert not any(k.startswith(("exo.", "spo.", "gdr.")) for k in keys)
+    assert not any(k.endswith(".wrs.toc") for k in keys)                       # Time of click: Exchange only
+    assert "gmo.ci" not in keys and "gm.ci" in keys and "gmi.ci" in keys
+    gmo_heads = [r.component for r in hc.rows_policy if r.group == "__heading__" and r.section.startswith("Gmail (Inline Mode) - Out")]
+    assert "Correlated Intelligence" not in gmo_heads
+    acts = {r.key: r.recommended for r in hc.rows_policy if r.key and r.key.endswith(".asp.actions")}
+    assert "Graymail" in acts["gmi.asp.actions"] and "Graymail" not in acts["gmo.asp.actions"]
+    assert hc.metrics["policy_scope_ids"] == ["gm", "gmi", "gmo"]
+
+
+def test_template_has_a_table_per_service():
+    d = docx.Document(str(ROOT / "tmhc" / "render" / "templates" / "cecp_report_template.docx"))
+    xml = d.element.xml
+    for marker in ("{{m.exo_policy_name}}", "{{m.exin_policy_name}}", "{{m.exout_policy_name}}", "{{=exin.asp.bec}}",
+                   "{{m.gm_policy_name}}", "{{m.gmi_policy_name}}",
+                   "{{m.gmo_policy_name}}", "{{m.gdr_policy_name}}", "{{=gm.asp.bec}}", "{{=gdr.va.action_state}}",
+                   "{{m.dlp_google_line}}"):
+        assert marker in xml
+    # every Google rule row has a cell in the template and vice versa
+    from tmhc.sources import screenshots
+    extra = ["exin", "exout", "gm", "gmi", "gmo", "gdr"]
+    cat = screenshots.field_catalogue(load_rules("cecp", scopes=extra))
+    import re
+    tokens = set(re.findall(r"\{\{=((?:exin|exout|gm|gmi|gmo|gdr)\.[a-z_.]+)\}\}", xml))
+    shown = set()
+    for sc in load_rules("cecp", scopes=extra)["policy"]["scopes"]:
+        for g in load_rules("cecp", scopes=extra)["policy"]["groups"]:
+            if g.get("only") and sc["id"] not in g["only"]:
+                continue
+            for r in g["rows"]:
+                if r.get("show", True) and not (r.get("only") and sc["id"] not in r["only"]):
+                    shown.add(r["key"].replace("{p}", sc["id"]))
+    assert tokens == shown and all(k in cat for k in shown)
+
+
+def test_report_has_only_the_selected_service_tables(tmp_path):
+    ev = tmp_path / "evidence"
+    ev.mkdir()
+    _logs_zip(ev / "logs.zip")
+    prof = {"client_name": "Acme Industries Private Limited", "product": "Cloud Email and Collaboration Protection",
+            "quarter": "Q4 2026", "check_date": "2026-10-27", "report_date": "2026-11-18",
+            "prepared_by": "Analyst", "approved_by": "Boss", "account_owner": "Owner",
+            "evidence": {"logs": "evidence/logs.zip"},
+            "options": {"rules": "cecp", "reader": "none", "scopes": ["exo", "gm", "gdr"]},
+            "manual_facts": {"gm.name": "Corp Gmail Policy", "gm.fb": {"value": False, "display": "Disabled"}}}
+    (tmp_path / "profile.yaml").write_text(yaml.safe_dump(prof))
+    hc = build(tmp_path / "profile.yaml")
+    d = docx.Document(str(tmp_path / "output" / "Acme_CECP_Health_Check_Report_Nov_2026.docx"))
+    heads = [p.text for p in d.paragraphs if p.style.name.startswith("TM") and "Polic" in p.text]
+    assert any(h.startswith("Exchange Online Policy ATP:") for h in heads)
+    assert "Gmail Policy ATP: Corp Gmail Policy" in heads
+    assert any(h.startswith("Google Drive \u2013") for h in heads)
+    assert not any(h.startswith(("SharePoint", "OneDrive", "Microsoft Teams", "Gmail (Inline")) for h in heads)
+    from docx.oxml.ns import qn
+    caps = ["".join(t.text or "" for t in p._p.iter(qn("w:t"))) for p in d.paragraphs if p.style.name == "Caption"]
+    assert caps[3:7] == ["Table 4: Exchange Policy", "Table 5: Gmail Policy", "Table 6: Google Drive Policy",
+                         "Table 7: CECP Configuration  Gaps and Remediation"]
+    assert "{{" not in d.element.xml.replace("{{m.", "")
+    assert not [w for w in hc.warnings if "template row" in w]
+    services = [r.deployed for r in hc.rows_server if r.key == "cecp.services"]
+    assert services == ["Exchange Online, Gmail, Google Drive"]                # from the selection
+    gaps = " ".join(c.text for r in d.tables[-1].rows for c in r.cells)
+    assert "In Corp Gmail Policy:" in gaps and "File Blocking is currently disabled" in gaps
+
+
+def test_exchange_inline_policies():
+    hc = HealthCheck(client_name="Acme")
+    _fact(hc, "exin.name", "Inbound Inline Policy")
+    _fact(hc, "exin.asp", False, "Disabled")
+    _fact(hc, "exout.fb", False, "Disabled")
+    hc.metrics["scope_ids"] = ["exo", "exin", "exout"]
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", scopes=["exo", "exin", "exout"]))
+    rows = {r.key: r for r in hc.rows_policy if r.key}
+    assert "exin.asp.graymail" in rows and "exout.asp.graymail" not in rows       # same rows as Gmail inline
+    assert "Junk Email folder" in rows["exin.asp.actions"].recommended
+    assert rows["exout.fb.type"].deployed == "N/A"
+    heads = [g.text for g in hc.gaps_policy if g.heading]
+    assert "In Inbound Inline Policy:" in heads and hc.get("cecp.services").display == "Exchange Online"

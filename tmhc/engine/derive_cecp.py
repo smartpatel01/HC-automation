@@ -16,8 +16,11 @@ SERVICES = [("exo", "Exchange Online"), ("odb", "OneDrive"), ("spo", "SharePoint
             ("teams", "Microsoft Teams"), ("gm", "Gmail"), ("gdr", "Google Drive")]
 COLLAB = ("spo", "odb", "teams", "gdr")                 # file-sharing policies (monitor-only logic)
 GMAIL = ("gm", "gmi", "gmo")                            # Gmail, Gmail inline inbound / outbound
-POLICIES = ("exo",) + GMAIL + COLLAB
+EXCHANGE_INLINE = ("exin", "exout")                     # Exchange Online inline inbound / outbound
+POLICIES = ("exo",) + EXCHANGE_INLINE + GMAIL + COLLAB
 DEFAULT_NAMES = {"exo": "Default Exchange Policy ATP",
+                 "exin": "Exchange Online (Inline Mode) - Inbound Protection Policy",
+                 "exout": "Exchange Online (Inline Mode) - Outbound Protection Policy",
                  "spo": "Default SharePoint Online Policy ATP (Monitor Only)",
                  "odb": "Default OneDrive Policy ATP (Monitor Only)",
                  "teams": "Default Microsoft Teams Policy ATP (Monitor Only)",
@@ -26,6 +29,9 @@ DEFAULT_NAMES = {"exo": "Default Exchange Policy ATP",
                  "gmo": "Gmail (Inline Mode) - Outbound Protection Policy",
                  "gdr": "Default Google Drive Policy ATP (Monitor Only)"}
 MONITOR_PASS = "Pass (Monitor Only Policy)"
+# service name per policy, for the Services row when no service page / PDF was captured
+SERVICE_OF = {"exo": "Exchange Online", "exin": "Exchange Online", "exout": "Exchange Online", "spo": "SharePoint Online", "odb": "OneDrive", "teams": "Microsoft Teams",
+              "gm": "Gmail", "gmi": "Gmail", "gmo": "Gmail", "gdr": "Google Drive"}
 
 
 def _add(hc: HealthCheck, key: str, value, display: str, like: Fact | None, note: str,
@@ -68,6 +74,12 @@ def derive(hc: HealthCheck) -> None:
         names = [n for _, n in SERVICES if n in m["services"]]
         _add(hc, "cecp.services", bool(names), ", ".join(names), None, "monthly report PDF")
         on = [(sid, n) for sid, n in SERVICES if n in names]
+    elif m.get("scope_ids"):
+        # nothing captured: the services picked for this report (the analyst's choice)
+        names = list(dict.fromkeys(SERVICE_OF[s] for s in m["scope_ids"] if s in SERVICE_OF))
+        hc.add_fact(Fact(key="cecp.services", value=bool(names), display=", ".join(names), source=Source.MANUAL,
+                         evidence="services selected for this report"))
+        on = [(sid, n) for sid, n in SERVICES if n in names]
     m["services_list"] = [n for _, n in on]
     m["services_sentence"] = _join_bold([n for _, n in on])
 
@@ -87,7 +99,7 @@ def derive(hc: HealthCheck) -> None:
         _add(hc, "cecp.pwd_display", pwd.value, txt, pwd, "attachment password guessing")
 
     # ---- DLP ---------------------------------------------------------------------
-    dlp = {k: f(f"cecp.dlp.{k}") for k in ("exo", "collab")}
+    dlp = {k: f(f"cecp.dlp.{k}") for k in ("exo", "collab", "google")}
     for k, x in dlp.items():
         if x is not None:
             enabled = str(x.value).lower() in ("enabled", "partially enabled", "true")
@@ -100,6 +112,7 @@ def derive(hc: HealthCheck) -> None:
         _add(hc, "cecp.dlp_any", any_on, "Enabled" if any_on else "Disabled", seen[0], "DLP policy lists")
     m.setdefault("dlp_exo_line", "Policy is not enabled for all users of Data Loss Prevention.")
     m.setdefault("dlp_collab_line", "Policy is not enabled for Data Loss Prevention.")
+    m.setdefault("dlp_google_line", "Policy is not enabled for Data Loss Prevention.")
 
     # ---- per policy ------------------------------------------------------------------
     for p in POLICIES:

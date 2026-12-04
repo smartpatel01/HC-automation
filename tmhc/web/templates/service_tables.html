@@ -11,7 +11,7 @@
 .svc-table td:first-child{width:34%;font-weight:600}
 </style>{% endblock %}
 {% block body %}
-<div class="head"><div><h1>CECP service tables</h1><p class="sub">Pick a service to see the settings Trend recommends for it. Gmail and Google Drive are reviewed in a report only when ticked under <b>Google services in use</b> in its details.</p></div></div>
+<div class="head"><div><h1>CECP service tables</h1><p class="sub">Pick a service to see the settings Trend recommends for it. Which services a report reviews is chosen with the service buttons in the report details and on its <i>Fill in settings</i> page.</p></div></div>
 {% set ns = namespace(groups=[]) %}{% for t in tables %}{% if t.group not in ns.groups %}{% set ns.groups = ns.groups + [t.group] %}{% endif %}{% endfor %}
 {% for g in ns.groups %}<div class="svc-grp"><h4>{{ g }}</h4><div class="tabs">
 {% for t in tables if t.group == g %}<button type="button" class="tab" data-id="{{ t.id }}">{{ t.label }}</button>{% endfor %}</div></div>{% endfor %}

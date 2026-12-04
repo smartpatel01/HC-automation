@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 
 from . import checklist
-from .engine.evaluate import evaluate, load_rules, status_counts
+from .engine.evaluate import evaluate, load_rules, rules_for, status_counts
 from .models import Fact, HealthCheck, Source
 from .render.docx_report import DEFAULT_TEMPLATE, render
 from .render.review import write_review
@@ -275,7 +275,7 @@ def _check_console_versions(hc: HealthCheck) -> None:
 def make_checklist(profile_path: Path, force: bool = False, sync: bool = False, quiet: bool = False) -> Path:
     """Create the checklist, or with sync=True bring an existing one up to date."""
     prof, base, opts, ev = _load_profile(profile_path)
-    rules = load_rules(opts.get("rules", "apexone_sep"), opts.get("services"))
+    rules = rules_for(opts)
     hc, _ = _new_healthcheck(prof)
     _load_exports(hc, base, ev, opts, say=(lambda *_: None) if quiet else print,
                   prof_latest=str(prof.get("latest_agent_build") or ""), prof=prof, short=pack_short(rules))
@@ -286,7 +286,8 @@ def make_checklist(profile_path: Path, force: bool = False, sync: bool = False, 
     prefill = {f.key: f for f in cache.facts(float(opts.get("min_confidence", 0.6)))}
     catalogue = screenshots.field_catalogue(rules)
     if out.exists() and sync:
-        checklist.sync(out, catalogue, covered, client=hc.client_name, prefill=prefill)
+        checklist.sync(out, catalogue, covered, client=hc.client_name, prefill=prefill,
+                       keep_answers=bool((rules.get("policy") or {}).get("ask_names")))
         return out
     if out.exists() and not force:
         sys.exit(f"{out} already exists - it may hold your answers. Use --force to overwrite.")
@@ -303,7 +304,7 @@ def build(profile_path: Path, out_dir: Path | None = None, offline: bool = False
     tick = progress or (lambda pct, stage: None)
     tick(4, "Reading the logs and exports")
     prof, base, opts, ev = _load_profile(profile_path)
-    rules = load_rules(opts.get("rules", "apexone_sep"), opts.get("services"))
+    rules = rules_for(opts)
     short = pack_short(rules)
     hc, report = _new_healthcheck(prof)
     say = print
@@ -363,6 +364,7 @@ def build(profile_path: Path, out_dir: Path | None = None, offline: bool = False
         _check_console_versions(hc)
     elif short == "CECP":
         from .engine import derive_cecp
+        hc.metrics["scope_ids"] = [sc["id"] for sc in (rules.get("policy") or {}).get("scopes", [])]
         derive_cecp.derive(hc)
     tick(76, "Checking settings against Trend Micro recommendations")
     evaluate(hc, rules)

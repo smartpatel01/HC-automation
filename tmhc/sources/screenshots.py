@@ -226,6 +226,12 @@ def field_catalogue(rules: dict) -> dict[str, dict]:
     for section in ("server", "policy"):
         if section == "policy" and pol.get("scopes"):
             for sc in pol["scopes"]:          # one block of rows per reviewed policy
+                if pol.get("ask_names"):      # the client's policy name, for the table heading
+                    cat[f"{sc['id']}.name"] = {
+                        "label": f"{sc.get('default_name', sc['id'])} - policy name", "type": "text",
+                        "vocab": None, "suggest": [], "section": f"{sc.get('default_name', sc['id'])} - General",
+                        "setting": "Policy name", "recommended": f"as named in the console (default: "
+                                                                 f"{sc.get('default_name', sc['id'])})"}
                 for g in pol.get("groups", []):
                     if g.get("only") and sc["id"] not in g["only"]:
                         continue

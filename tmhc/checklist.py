@@ -96,15 +96,23 @@ def read_values(path: str | Path) -> dict[str, dict]:
 
 
 def sync(path: str | Path, catalogue: dict[str, dict], covered: Iterable[str],
-         client: str = "", prefill: dict[str, Fact] | None = None) -> bool:
+         client: str = "", prefill: dict[str, Fact] | None = None, keep_answers: bool = False) -> bool:
     """Bring an existing checklist up to date without losing anything typed into it.
 
     Adds settings that are now missing, drops ones an export now proves, and
     fills still-blank rows with new screenshot readings. Writes only when
     something changed (so the watcher does not see a change every build).
+
+    keep_answers: also keep rows the catalogue no longer asks for when the
+    analyst typed a value (CECP: a service switched off keeps its answers, in
+    case it is switched on again).
     """
     existing = read_values(path)
     keys = wanted_keys(catalogue, covered)
+    if keep_answers:
+        cov = set(covered)
+        keys += [k for k, e in existing.items() if k not in keys and k not in cov and e["deployed"]
+                 and str(e["deployed"]) != str(e["prefilled"])]
     prefill = prefill or {}
     rows = {}
     for k in keys:
@@ -127,6 +135,8 @@ def write(path: str | Path, catalogue: dict[str, dict], covered: Iterable[str],
           existing: dict[str, dict] | None = None) -> Path:
     prefill = prefill or {}
     keys = wanted_keys(catalogue, covered)
+    if existing:
+        keys += [k for k in existing if k not in keys]          # answers kept by sync(keep_answers)
 
     wb = Workbook()
     ws = wb.active
@@ -145,7 +155,7 @@ def write(path: str | Path, catalogue: dict[str, dict], covered: Iterable[str],
 
     yellow = PatternFill("solid", fgColor="FFF2CC")
     for k in keys:
-        spec = catalogue[k]
+        spec = catalogue.get(k) or {"setting": k, "section": "(not reviewed in this report)"}
         if existing is not None and k in existing:
             e = existing[k]
             dep, note, pref = e["deployed"], e["notes"], e["prefilled"]

@@ -1,0 +1,9 @@
+{# Service buttons: one toggle per service, grouped (Microsoft / Google).
+   needs: svc_list = service_choices(...), svc_on = ids switched on.
+   svc_toggle = true: switching a button shows / hides the elements with data-svc="<id>" on the page. #}
+<div class="svc-pick"{% if svc_toggle %} data-toggle{% endif %}><input type="hidden" name="_svc_form" value="1">
+{% set ns = namespace(groups=[]) %}{% for s in svc_list %}{% if s.group not in ns.groups %}{% set ns.groups = ns.groups + [s.group] %}{% endif %}{% endfor %}
+{% for g in ns.groups %}<div class="svc-group"><span class="svc-g">{{ g }}</span><div class="svc-btns">
+{% for s in svc_list if s.group == g %}<label class="svc-btn" title="{{ s.name }}"><input type="checkbox" name="scope_{{ s.id }}" value="1" data-svc-id="{{ s.id }}" {{ 'checked' if s.id in svc_on }}><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>{{ s.label }}</span></label>{% endfor %}
+</div></div>{% endfor %}
+<div class="svc-none msg err" hidden>Select at least one service.</div></div>

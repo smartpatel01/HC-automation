@@ -95,6 +95,65 @@ def swp_findings(hc: HealthCheck) -> list[str]:
 
 
 CECP_EXEC_SKIP = ("asp.act_unusual", "ms.unscannable_ok", "wrs.exception")
+# token in the heading of each CECP policy block (heading -> table -> caption) of the template
+CECP_BLOCK_MARKERS = {"exo": "{{m.exo_policy_name}}", "exin": "{{m.exin_policy_name}}",
+                      "exout": "{{m.exout_policy_name}}", "spo": "{{m.spo_policy_name}}",
+                      "odb": "{{m.odb_policy_name}}", "teams": "{{m.teams_policy_name}}",
+                      "gm": "{{m.gm_policy_name}}", "gmi": "{{m.gmi_policy_name}}",
+                      "gmo": "{{m.gmo_policy_name}}", "gdr": "{{m.gdr_policy_name}}"}
+
+
+def drop_unselected_services(doc, keep: list[str]) -> list[str]:
+    """Remove the policy blocks (heading, table, caption) of the services that
+    are not reviewed for this client, then renumber the table captions."""
+    body = doc.element.body
+
+    def text(el) -> str:
+        return "".join(t.text or "" for t in el.iter(qn("w:t")))
+
+    def style(el) -> str:
+        st = el.find(qn("w:pPr") + "/" + qn("w:pStyle"))
+        return st.get(qn("w:val")) if st is not None else ""
+
+    dropped = []
+    for sid, marker in CECP_BLOCK_MARKERS.items():
+        if sid in keep:
+            continue
+        els = list(body)
+        head = next((e for e in els if e.tag == qn("w:p") and style(e).startswith("TMH") and marker in text(e)),
+                    None)
+        if head is None:
+            continue
+        i = els.index(head)
+        end = i
+        for j in range(i + 1, len(els)):          # through the table to its caption
+            end = j
+            if els[j].tag == qn("w:p") and style(els[j]) == "Caption":
+                break
+            if els[j].tag == qn("w:p") and style(els[j]).startswith("TMH"):
+                end = j - 1                      # no caption: stop before the next heading
+                break
+        for el in els[i:end + 1]:
+            body.remove(el)
+        dropped.append(sid)
+    if dropped:
+        _renumber_captions(doc)
+    return dropped
+
+
+def _renumber_captions(doc) -> None:
+    """Cached numbers of the SEQ Table fields, in document order (Word also
+    recomputes them when it updates fields on opening)."""
+    n = 0
+    for fld in doc.element.body.iter(qn("w:fldSimple")):
+        if "SEQ Table" not in (fld.get(qn("w:instr")) or ""):
+            continue
+        n += 1
+        ts = list(fld.iter(qn("w:t")))
+        if ts:
+            ts[0].text = str(n)
+            for t in ts[1:]:
+                t.text = ""
 
 
 def _cecp_subs(gaps: list[Gap], m: dict) -> list[str]:
@@ -491,6 +550,8 @@ def render(hc: HealthCheck, out_path: str | Path, template: str | Path = DEFAULT
            product: str = "Standard Endpoint Protection", short: str = "SEP") -> Path:
     doc = docx.Document(str(template))
 
+    if short == "CECP" and hc.metrics.get("policy_scope_ids"):
+        drop_unselected_services(doc, hc.metrics["policy_scope_ids"])
     fill_exec_summary(doc, EXEC_LABEL.get(short, product), executive_findings(hc, short))
     if find_table_with(doc, "{{SERVER_TABLE}}") is not None:     # older generated-table templates
         fill_settings_table(doc, "{{SERVER_TABLE}}", hc.rows_server)

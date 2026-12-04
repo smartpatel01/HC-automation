@@ -11,9 +11,8 @@
 {% for sh, fields in build_fields.items() %}{% for key, label, ex in fields %}
 <div class="build-field" data-product="{{ info[sh].name }}"><label>{{ label }} <span class="hint">Trend's current release - used for the recommendation and outdated-agent count</span></label><input type="text" name="{{ key }}" value="{{ f[key] or '' }}" placeholder="e.g. {{ ex }}" pattern="\d+\.\d+\.\d+(\.\d+)?"></div>
 {% endfor %}{% endfor %}
-<div class="svc-field" data-product="Cloud Email and Collaboration Protection"><label>Google services in use <span class="hint">Gmail / Google Drive policies are only reviewed when ticked</span></label>
-{% set chosen = ((f.options or {}).services or []) if f.options is defined else (f.services or []) %}
-{% for sv in optional_services('cecp') %}<label style="display:inline-flex;gap:6px;align-items:center;margin:2px 14px 2px 0;font-weight:400"><input type="checkbox" name="svc_{{ sv.id }}" value="1" {{ 'checked' if sv.id in chosen }}> {{ sv.name }}</label>{% endfor %}</div>
+<div class="svc-field" data-product="Cloud Email and Collaboration Protection" style="grid-column:1/-1"><label>Services the client has <span class="hint">click to select &ndash; only the selected services get a table, gaps and checklist rows in the report</span></label>
+{% set svc_list = service_choices('cecp') %}{% set svc_on = chosen_services(f) %}{% set svc_toggle = false %}{% include "_services.html" %}</div>
 <div><label>Health check date <span class="hint">blank = read from screenshots</span></label><input type="date" name="check_date" value="{{ f.check_date if f.check_date and f.check_date!='auto' else '' }}"></div>
 <div><label>Report date</label><input type="date" name="report_date" value="{{ f.report_date or '' }}"></div>
 <div><label>Quarter <span class="hint">blank = from check date</span></label><input type="text" name="quarter" value="{{ f.quarter if f.quarter and f.quarter!='auto' else '' }}" placeholder="e.g. Q4 2026"></div>

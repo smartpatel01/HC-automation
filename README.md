@@ -308,21 +308,37 @@ reports with `tools/make_template.py`, and an export parser in
 `tmhc/sources/` where the console offers one (for example a Server &
 Workload Protection policy export).
 
-### CECP: Gmail and Google Drive
+### CECP: which services the client has
 
-CECP reviews Exchange Online, SharePoint Online, OneDrive and Microsoft Teams by default. For customers who also
-use Google, tick **Google services in use** in the report details (Gmail, Gmail Inline - Inbound / Outbound,
-Google Drive), or set it in `profile.yaml`:
+CECP has ten service tables: **Exchange Online, Exchange Inline – Inbound, Exchange Inline – Outbound,
+SharePoint Online, OneDrive, Microsoft Teams** (Exchange / Microsoft) and **Gmail, Gmail Inline – Inbound,
+Gmail Inline – Outbound, Google Drive** (Gmail / Google Workspace) - the *CECP All Service Table* reference plus the
+Exchange Online inline-mode protection policies, which have the same rows as the Gmail inline ones. Each report
+reviews only the services the client has:
+
+* **Report details** (new report, or *Report details* on a report's page): click the service buttons under
+  *Services the client has*. A new client starts with the four Microsoft services; the next quarter of a known
+  client starts with that client's last selection.
+* **Fill in settings**: the same buttons at the top. Only the selected services' tables are shown, one card per
+  service, so you fill in just those. *Save and rebuild report* stores the selection and rebuilds. Answers typed for
+  a service you switch off are kept, in case you switch it on again.
+
+Only the selected services get a table in the Word report (tables of the others are removed and the table numbers
+follow on), gaps, executive-summary lines and checklist rows. Each service's policy name is asked in the checklist
+and printed in its table heading. In `profile.yaml`:
 
 ```yaml
 options:
   rules: cecp
-  services: [gm, gmi, gmo, gdr]
+  scopes: [exo, gm, gdr]      # exo exin exout spo odb teams gm gmi gmo gdr
 ```
 
-Those policies then get their own rows, gaps and checklist entries. Screenshots of the Google consoles are not
-read automatically yet, so fill them in with the checklist. The **Service tables** button on the CECP dashboard tab
-(`/cecp/services`) shows the recommended settings of each service, one service at a time.
+Profiles without `scopes` review the Microsoft four plus any ids in the older `services:` list. Screenshots of the
+Google consoles are not read automatically yet, so fill those in on the *Fill in settings* page. The **Service
+tables** button on the CECP dashboard tab (`/cecp/services`) shows the recommended settings of each service.
+
+The Exchange inline and Google tables in `cecp_report_template.docx` are made by `tools/add_cecp_service_tables.py`
+from the rule pack, in the style of the Teams table; run it again after changing those rows in `tmhc/rules/cecp.yaml`.
 
 ## Data handling
 
