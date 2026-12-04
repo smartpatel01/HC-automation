@@ -1,0 +1,125 @@
+"""The products the tool reports on - one folder each.
+
+    tmhc/products/<product>/
+        rules.yaml               settings checked, Trend recommendations, gap wording
+        ocr.yaml                 what to read from which console screenshot
+        report_template.docx     the Word report (house style, {{tokens}})
+        efficacy_template.pptx   the Product Efficacy presentation
+        plugin.py                the product's part of the pipeline (see below)
+        ...                      export readers, derived values, report / slide text
+        tools/                   scripts that (re)make the templates
+
+plugin.py may define, all optional:
+
+    load_exports(hc, logs_dir, prof, opts, say)   read the logs zip
+    derive(hc, rules)                             values worked out from other values
+    findings(hc) -> list[str]                     executive-summary bullets
+    prepare_report(doc, hc)                       change the Word template before it is filled
+    fill_gaps(doc, hc)                            the gap tables (default: server + policy tables)
+    report_mapping(doc, hc, mapping)              extra {{token}} values / pictures in the Word report
+    build_deck(deck, hc, logs_dir, product)       the presentation slides
+    check_logs(names) -> list[str]                upload check of the logs zip (website)
+
+Everything else - the website, the pipeline, screenshot reading, the checklist,
+the rule engine, Word / PowerPoint helpers - is shared and lives outside this
+folder. A new product is a new folder plus one entry in PRODUCTS.
+"""
+from __future__ import annotations
+
+import re
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from importlib import import_module
+from pathlib import Path
+from types import ModuleType
+from typing import Optional
+
+HERE = Path(__file__).resolve().parent
+
+
+@dataclass(frozen=True)
+class Product:
+    short: str                     # SEP / SWP / CECP - tabs, file names, profile folders
+    name: str                      # the product name in profiles and reports
+    rules: str                     # rule-pack name kept in profiles (options.rules)
+    exec_label: str = ""           # product name in the executive summary table
+    # latest agent builds the website asks for: (profile key, label, example)
+    build_fields: tuple = field(default_factory=tuple)
+    aliases: tuple = field(default_factory=tuple)     # other names the product went by
+
+    @property
+    def folder(self) -> Path:
+        return HERE / self.short.lower()
+
+    @property
+    def rules_file(self) -> Path:
+        return self.folder / "rules.yaml"
+
+    @property
+    def ocr_file(self) -> Path:
+        return self.folder / "ocr.yaml"
+
+    @property
+    def report_template(self) -> Path:
+        return self.folder / "report_template.docx"
+
+    @property
+    def efficacy_template(self) -> Path:
+        return self.folder / "efficacy_template.pptx"
+
+    @property
+    def plugin(self) -> ModuleType:
+        return import_module(f"tmhc.products.{self.short.lower()}.plugin")
+
+    def hook(self, name: str):
+        """The plugin's function `name`, or None."""
+        return getattr(self.plugin, name, None)
+
+
+PRODUCTS: "OrderedDict[str, Product]" = OrderedDict((p.short, p) for p in [
+    Product("SEP", "Standard Endpoint Protection", "apexone_sep",
+            build_fields=(("latest_agent_build", "Latest Apex One agent build", "14.0.20958"),)),
+    Product("SWP", "Server & Workload Protection", "swp", exec_label="Vision one Server and workload security",
+            build_fields=(("latest_dsa_windows", "Latest Windows agent build", "20.0.3.29020"),
+                          ("latest_dsa_linux", "Latest Linux agent build", "20.0.3.28120"))),
+    Product("CECP", "Cloud Email and Collaboration Protection", "cecp",
+            exec_label="TrendAI Cloud Email and Collaboration Protection",
+            aliases=("cas", "cloud app security", "email and collaboration")),
+])
+DEFAULT = PRODUCTS["SEP"]
+
+
+def get(short: Optional[str]) -> Product:
+    """Product by short name (SEP / SWP / CECP); SEP when unknown."""
+    return PRODUCTS.get(str(short or "").upper(), DEFAULT)
+
+
+def by_rules(rules_name: Optional[str]) -> Optional[Product]:
+    """Product of a rule-pack name (options.rules) - None for a pack file outside the products."""
+    for p in PRODUCTS.values():
+        if p.rules == str(rules_name or "").strip():
+            return p
+    return None
+
+
+def by_name(product: Optional[str]) -> Product:
+    """Product from a profile's `product` (full name or short name); SEP when unknown."""
+    text = str(product or "").strip().lower()
+    for p in PRODUCTS.values():
+        if text in (p.name.lower(), p.short.lower()):
+            return p
+    for p in PRODUCTS.values():                     # older spellings ("CECP / CAS", "Cloud App Security"...)
+        if any(re.search(rf"\b{re.escape(a)}\b", text) for a in (p.short.lower(), p.name.lower(), *p.aliases)):
+            return p
+    return DEFAULT
+
+
+def rules_path(name: str) -> Path:
+    """File of a rule pack: a product's rules.yaml, or a path to a pack of your own."""
+    p = by_rules(name)
+    return p.rules_file if p else Path(name)
+
+
+def ocr_path(pack: str) -> Path:
+    p = by_rules(pack)
+    return p.ocr_file if p else Path(pack).with_name(Path(pack).stem + "_ocr.yaml")

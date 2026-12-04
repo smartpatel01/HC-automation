@@ -9,10 +9,10 @@ import pytest
 import yaml
 
 from tmhc.cli import build
-from tmhc.engine import derive_cecp
+from tmhc.products.cecp import derive as derive_cecp
 from tmhc.engine.evaluate import evaluate, load_rules
 from tmhc.models import Fact, HealthCheck, Source
-from tmhc.sources import cecp_exports
+from tmhc.products.cecp import exports as cecp_exports
 
 ROOT = Path(__file__).resolve().parent.parent
 COLS = ["Detected", "Organization", "Scan source", "Security filter", "Threat type", "Security risk / Anomaly name",
@@ -133,7 +133,7 @@ def test_gaps_grouped_exchange_then_collaboration():
     assert heads[2] == "In Default Microsoft Teams Policy ATP (Monitor Only):"
     body = [t for h, t in texts if not h]
     assert body[0].startswith("Advanced Spam Protection and Web Reputation are currently applied only")
-    from tmhc.render.docx_report import cecp_findings
+    from tmhc.products.cecp.report import findings as cecp_findings
     lines = cecp_findings(hc)
     assert lines[0] == ("**TrendAI Email and Collaboration Security - Core** License with **200** units valid "
                         "till  **01 May 2027**.")
@@ -179,12 +179,12 @@ _FORBIDDEN = {"05c9fd6469af424b", "38bdbaa21b372d0c", "39ec20baaeb8cf62", "5e3d9
               "d0cf36281988a7a7", "f2966c061ac0aee2", "fb57bff0c1bde385"}
 
 
-@pytest.mark.parametrize("name", ["cecp_report_template.docx", "cecp_efficacy_template.pptx",
-                                  "swp_report_template.docx", "sep_report_template.docx"])
+@pytest.mark.parametrize("name", ["cecp/report_template.docx", "cecp/efficacy_template.pptx",
+                                  "swp/report_template.docx", "sep/report_template.docx"])
 def test_templates_are_scrubbed(name):
     import hashlib
     import re
-    path = ROOT / "tmhc" / "render" / "templates" / name
+    path = ROOT / "tmhc" / "products" / name
     with zipfile.ZipFile(path) as z:
         xml = " ".join(z.read(n).decode("utf-8", "ignore") for n in z.namelist() if n.endswith((".xml", ".rels")))
     words = set(re.findall(r"[a-z]{4,}", xml.lower()))
@@ -318,7 +318,7 @@ def test_exact_service_selection_and_rows_follow_the_service_table_doc():
 
 
 def test_template_has_a_table_per_service():
-    d = docx.Document(str(ROOT / "tmhc" / "render" / "templates" / "cecp_report_template.docx"))
+    d = docx.Document(str(ROOT / "tmhc" / "products" / "cecp" / "report_template.docx"))
     xml = d.element.xml
     for marker in ("{{m.exo_policy_name}}", "{{m.exin_policy_name}}", "{{m.exout_policy_name}}", "{{=exin.asp.bec}}",
                    "{{m.gm_policy_name}}", "{{m.gmi_policy_name}}",
@@ -425,7 +425,7 @@ def test_learned_from_the_nov_2026_engagement_reports():
     assert any(t.startswith("The Advanced Spam Protection detection level is set to Low") for t in body)
     assert any(t.startswith("In Advanced Spam Protection, the action for Spam is configured as Pass") for t in body)
     assert any("Teams chat" in h for h in heads)
-    from tmhc.render.docx_report import cecp_findings
+    from tmhc.products.cecp.report import findings as cecp_findings
     lines = cecp_findings(hc)
     assert "\t**Retro Scan & Auto Remediate** is disabled in Advanced Spam Protection and Web Reputation." in lines
     assert "\tAdvanced Spam Protection is currently disabled." in lines
@@ -454,7 +454,7 @@ def test_pass_actions_and_several_licences(tmp_path):
     assert sum("some detection actions are configured as Pass" in t for t in texts) == 1    # gmo has none
     lic = [r for r in hc.rows_server if r.key == "license.expiry"][0]
     assert lic.deployed == "06 Oct 2027 (500 units)\n03 Dec 2027 (250 units)" and lic.status.value == "good"
-    from tmhc.render.docx_report import cecp_findings
+    from tmhc.products.cecp.report import findings as cecp_findings
     assert cecp_findings(hc)[0] == ("**TrendAI Email and Collaboration Security** License with **250** units valid "
                                     "till  **03 Dec 2027** and license with **500** units is valid till **06 Oct 2027**.")
     from tmhc.sources import screenshots

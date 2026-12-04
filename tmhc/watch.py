@@ -49,7 +49,6 @@ DEFAULT_CONFIG = Path.home() / "healthcheck" / "config.yaml"
 STATE_FILE = ".tmhc_state.json"
 PROGRESS_FILE = ".progress.json"      # {"pct": 0-100, "stage": "...", "started": iso} while building
 GO_FILE = ".go"                       # written by the website: build now, no settle wait
-RULES_SHORT = {"apexone_sep": "SEP", "swp": "SWP", "cecp": "CECP"}
 
 DEFAULT_CONFIG_TEXT = """\
 # Health-check watcher settings
@@ -166,14 +165,16 @@ def job_key(folder: Path) -> str:
 
 
 def short_of(prof: dict) -> str:
+    """SEP / SWP / CECP of a profile (its rule pack, else its product name)."""
+    from . import products
     rules = str((prof.get("options") or {}).get("rules", "apexone_sep"))
-    if rules in RULES_SHORT:
-        return RULES_SHORT[rules]
-    try:
-        from .cli import pack_short
-        return pack_short(load_rules(rules))
+    p = products.by_rules(rules)
+    if p:
+        return p.short
+    try:                                    # a rule pack file of your own: its meta.short
+        return str((load_rules(rules).get("meta") or {}).get("short", "SEP")).upper()
     except Exception:
-        return "SEP"
+        return products.by_name(prof.get("product")).short
 
 
 def quarter_of(prof: dict) -> str:

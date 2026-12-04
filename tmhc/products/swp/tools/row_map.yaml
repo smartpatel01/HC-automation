@@ -1,5 +1,5 @@
 # Row map for the Server & Workload Protection report template
-# (see tools/sep_row_map.yaml for the format). Rows count from 0 = header
+# (see products/sep/tools/row_map.yaml for the format). Rows count from 0 = header
 # of the "Server & Workload Protection Health Check Overview" table.
 
 server:

@@ -23,11 +23,12 @@ from pathlib import Path
 import yaml
 
 from . import checklist
-from .engine.evaluate import evaluate, load_rules, rules_for, status_counts
+from .engine.evaluate import evaluate, rules_for, status_counts
 from .models import Fact, HealthCheck, Source
-from .render.docx_report import DEFAULT_TEMPLATE, render
+from .render.docx_report import render
 from .render.review import write_review
-from .sources import agentlist, cecp_exports, ocr, policy, screenshots, swp_exports, v1logs
+from .products import get as get_product
+from .sources import ocr, screenshots
 
 STARTER_PROFILE = """\
 # Client profile for one health check. Paths are relative to this file.
@@ -134,79 +135,10 @@ def _new_healthcheck(prof: dict) -> tuple[HealthCheck, dt.date]:
     return hc, report
 
 
-PACK_TEMPLATES = {
-    "SEP": DEFAULT_TEMPLATE,
-    "SWP": DEFAULT_TEMPLATE.parent / "swp_report_template.docx",
-    "CECP": DEFAULT_TEMPLATE.parent / "cecp_report_template.docx",
-}
 
 
 def pack_short(rules: dict) -> str:
     return str((rules.get("meta") or {}).get("short", "SEP")).upper()
-
-
-def _load_swp_exports(hc: HealthCheck, logs_dir: Path, prof: dict, say=print) -> None:
-    """Computers export, policy XML exports and common-object lists (Server & Workload Protection)."""
-    lw, ll = str(prof.get("latest_dsa_windows") or "").strip(), str(prof.get("latest_dsa_linux") or "").strip()
-    comp = swp_exports.find_export(logs_dir, r"^Computers.*\.csv$")
-    if comp:
-        facts, metrics, c = swp_exports.computers_facts(comp, lw, ll, hc.check_date)
-        hc.add_facts(facts)
-        hc.metrics.update(metrics)
-        if not (lw and ll):
-            hc.warnings.append("Latest Server & Workload Protection agent builds are not set - using the newest "
-                               f"seen ({metrics['newest_seen_windows']} / {metrics['newest_seen_linux']}). "
-                               "Set them on the website (Settings).")
-        say(f"computers: {metrics['deployed_agents']} agents (critical {metrics['critical']}, "
-            f"warning {metrics['warning']}, managed {metrics['managed']})")
-    else:
-        hc.warnings.append("No Computers.csv export in the logs - agent counts need the checklist")
-    for xml in sorted(logs_dir.rglob("*.xml")):
-        try:
-            facts, info = swp_exports.policy_facts(xml)
-        except Exception as exc:                      # not a policy export
-            hc.warnings.append(f"{xml.name}: not read ({exc})")
-            continue
-        hc.add_facts(facts)
-        if "ignored_policy" in info:
-            hc.warnings.append(f"{xml.name}: policy {info['ignored_policy']!r} is not one of the reviewed policies")
-        else:
-            say(f"policy export: {xml.name} ({len(facts)} settings)")
-    hc.add_facts(swp_exports.exclusion_list_facts(logs_dir))
-    risky = swp_exports.risky_extension_exclusions(logs_dir)
-    hc.metrics["risky_extensions"] = risky
-    hc.metrics["logs_dir_files"] = sorted(p.name for p in logs_dir.rglob("*") if p.is_file())
-
-
-def _load_cecp_exports(hc: HealthCheck, logs_dir: Path, say=print) -> None:
-    """Detection log export (result.csv) and the monthly report PDF (CECP)."""
-    pdf = cecp_exports.find_report_pdf(logs_dir)
-    pdf_info: dict = {}
-    if pdf:
-        try:
-            pdf_info = cecp_exports.parse_report_pdf(pdf)
-            say(f"monthly report: {pdf.name} ({pdf_info.get('total_scans', '?')} items scanned)")
-        except Exception as exc:                       # an unreadable PDF must not stop the report
-            hc.warnings.append(f"{pdf.name}: not read ({exc})")
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                png = cecp_exports.render_total_panel(pdf, Path(tmp) / "panel.png")
-                if png:
-                    hc.metrics["_total_panel_png"] = png.read_bytes()
-        except Exception as exc:
-            hc.warnings.append(f"Total Items Scanned panel not cut from the PDF: {exc}")
-    else:
-        hc.warnings.append("No monthly report PDF in the logs - total items scanned is taken from the "
-                           "detection log only")
-    log = cecp_exports.find_detection_log(logs_dir)
-    rows = cecp_exports.read_detections(log) if log else []
-    if log:
-        say(f"detection log: {log.name} ({len(rows)} rows)")
-    else:
-        hc.warnings.append("No detection log export (result.csv) in the logs - detection charts need it")
-    if rows or pdf_info:
-        hc.metrics.update(cecp_exports.detection_metrics(rows, pdf_info))
-    hc.metrics["logs_dir_files"] = sorted(p.name for p in logs_dir.rglob("*") if p.is_file())
 
 
 def _load_exports(hc: HealthCheck, base: Path, ev: dict, opts: dict, say=print,
@@ -220,56 +152,12 @@ def _load_exports(hc: HealthCheck, base: Path, ev: dict, opts: dict, say=print,
     try:
         if keep_dir is not None:             # the presentation needs the event exports afterwards
             shutil.copytree(logs_dir, keep_dir, dirs_exist_ok=True)
-        if short == "SWP":
-            _load_swp_exports(hc, logs_dir, prof or {}, say)
-            return
-        if short == "CECP":
-            _load_cecp_exports(hc, logs_dir, say)
-            return
-        pols = sorted(logs_dir.rglob("*.cmpolicy"))
-        for i, pf in enumerate(pols):
-            facts, pol = policy.extract(pf)
-            if i == 0:
-                hc.add_facts(facts)
-                hc.policy_name = pol.name
-                say(f"policy export: {pol.name} ({len(facts)} settings)")
-            else:
-                hc.warnings.append(f"Additional policy export {pf.name} ignored - one policy per report")
-        agents = next(iter(sorted(logs_dir.rglob("*Agent List*.csv"))), None)
-        if agents:
-            latest = str(prof_latest or "").strip()
-            facts, metrics = agentlist.extract(agents, int(opts.get("stale_pattern_releases", 12)),
-                                               latest_build=latest, build_rows=int(opts.get("build_rows", 5)))
-            if not latest:
-                hc.warnings.append("Latest agent build is not set - using the newest build seen in the agent "
-                                   f"list ({metrics['newest_seen_build']}). Set it on the website (Settings).")
-            elif agentlist._version_key(metrics["newest_seen_build"]) > agentlist._version_key(latest):
-                hc.warnings.append(f"Agents already run {metrics['newest_seen_build']}, newer than the latest "
-                                   f"build set ({latest}) - update it in Settings.")
-            hc.add_facts(facts)
-            hc.metrics.update(metrics)
-            say(f"agent list: {metrics['deployed_agents']} agents "
-                f"({metrics['online']} online / {metrics['offline']} offline)")
-        facts, metrics = v1logs.extract_dir(logs_dir)
-        hc.add_facts(facts)
-        hc.metrics.update(metrics)
-        say(f"log exports: {len(facts)} files read")
+        load = get_product(short).hook("load_exports")      # products/<product>/plugin.py
+        if load:
+            load(hc, logs_dir, prof or {}, dict(opts, latest_agent_build=prof_latest), say)
     finally:
         if cleanup:
             shutil.rmtree(cleanup, ignore_errors=True)
-
-
-def _check_console_versions(hc: HealthCheck) -> None:
-    """Warn when the console shows newer agent builds than the ones set in Settings."""
-    seen = hc.get("swp.console.dsa_versions")
-    if not seen or "|" not in str(seen.value):
-        return
-    win, lin = str(seen.value).split("|", 1)
-    for label, console, configured in (("Windows", win, hc.metrics.get("latest_dsa_windows", "")),
-                                       ("Linux", lin, hc.metrics.get("latest_dsa_linux", ""))):
-        if configured and swp_exports.version_key(console) > swp_exports.version_key(configured):
-            hc.warnings.append(f"The console offers {label} agent {console}, newer than the latest build set "
-                               f"({configured}) - update it in Settings.")
 
 
 def make_checklist(profile_path: Path, force: bool = False, sync: bool = False, quiet: bool = False) -> Path:
@@ -358,21 +246,16 @@ def build(profile_path: Path, out_dir: Path | None = None, offline: bool = False
                          source=Source.MANUAL, evidence=spec.get("note", "entered in client profile")))
 
     # ---- evaluate + render --------------------------------------------------
-    if short == "SWP":
-        from .engine import derive_swp
-        derive_swp.derive(hc)
-        _check_console_versions(hc)
-    elif short == "CECP":
-        from .engine import derive_cecp
-        hc.metrics["scope_ids"] = [sc["id"] for sc in (rules.get("policy") or {}).get("scopes", [])]
-        derive_cecp.derive(hc)
+    derive = get_product(short).hook("derive")      # products/<product>/plugin.py
+    if derive:
+        derive(hc, rules)
     tick(76, "Checking settings against Trend Micro recommendations")
     evaluate(hc, rules)
     first = hc.client_name.split()[0] if hc.client_name else "Client"
     stem = f"{first}_{short}_Health_Check_Report_{report.strftime('%b_%Y')}"
     product = prof.get("product") or (rules.get("meta") or {}).get("product", "Standard Endpoint Protection")
     tick(80, "Writing the Word report")
-    docx_out = render(hc, out_dir / f"{stem}.docx", template or PACK_TEMPLATES.get(short, DEFAULT_TEMPLATE),
+    docx_out = render(hc, out_dir / f"{stem}.docx", template or get_product(short).report_template,
                       product=product, short=short)
     tick(87, "Writing the review workbook")
     review_out = write_review(hc, out_dir / f"{stem}_review.xlsx")

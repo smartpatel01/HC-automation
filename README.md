@@ -55,9 +55,9 @@ readable label or control (and anything not in the screenshots) show as
   the screenshots showed; you fill the blanks and save.
 * **Never invents a value.** A setting with no evidence shows as
   *Not captured* with the Unknown icon and raises no gap.
-* **Baseline is data, not code** - `tmhc/rules/apexone_sep.yaml` holds every
+* **Baseline is data, not code** - `tmhc/products/sep/rules.yaml` holds every
   row, its Trend-recommended value, the check and the remediation sentence;
-  `tmhc/rules/apexone_sep_ocr.yaml` says where each setting is on screen.
+  `tmhc/products/sep/ocr.yaml` says where each setting is on screen.
 * **Your own template** - made from one of your finished reports.
 
 ## Ubuntu VM (recommended): upload website
@@ -257,28 +257,28 @@ just asked about every missing field.
 
 ## Customising
 
-* **Baseline / wording** — `tmhc/rules/apexone_sep.yaml`. The header of
+* **Baseline / wording** — `tmhc/products/<product>/rules.yaml`. The header of
   the file documents every check type and placeholder (`{m.offline}`,
   `{f.some.fact}`, `{deployed}`).
 * **Template** — made from one of your finished reports, keeping its tables
   row for row (wording, bold labels, merged cells, heading styles); only
   the Deployed text and Status icon of each row are filled in:
   ```bash
-  python tools/make_template.py Finished_Report.docx tmhc/render/templates/sep_report_template.docx \
-      --rows tools/sep_row_map.yaml \
+  python tools/make_template.py Finished_Report.docx tmhc/products/sep/report_template.docx \
+      --rows tmhc/products/sep/tools/row_map.yaml \
       --replace "Client Name Pvt Ltd=client_name" --replace "Client Policy=policy_name" \
       --replace "Q4 2026=quarter" --replace "28/10/2026=report_date" \
       --replace "07-10-2026=check_date" --replace "Analyst=prepared_by" \
       --replace "Approver=approved_by" --replace "Owner=account_owner"
   ```
-  `tools/sep_row_map.yaml` says which setting each table row shows (by row
+  `tmhc/products/sep/tools/row_map.yaml` says which setting each table row shows (by row
   number). If you add, remove or reorder rows in your layout, update the
   map. The tool refuses to save if any of the original client strings survive.
 * **Local model** — `options.local_model` in the profile (any Ollama vision model).
 
 * **Presentation templates** — made from one of your finished efficacy decks:
   ```bash
-  python tools/make_pptx_template.py Finished_SWP_Deck.pptx tmhc/render/templates/swp_efficacy_template.pptx \
+  python tools/make_pptx_template.py Finished_SWP_Deck.pptx tmhc/products/swp/efficacy_template.pptx \
       --product swp --forbid "Client Name" --forbid HOSTPREFIX
   ```
   Keeps one prototype of each slide design, replaces the client logo with a
@@ -288,25 +288,56 @@ just asked about every missing field.
 * **CECP templates** — the Word template has five settings tables and a
   detections section, so it has its own wrapper around `make_template.py`:
   ```bash
-  python tools/make_cecp_template.py Finished_CECP_Report.docx tmhc/render/templates/cecp_report_template.docx \
+  python tmhc/products/cecp/tools/make_template.py Finished_CECP_Report.docx tmhc/products/cecp/report_template.docx \
       --client "Client Name Limited" --owner "Account Owner" --by "Lakshit" --quarter "Q4 2026" \
       --report-date 18/11/2026 --check-date "27 Oct 2026" --period-from "01 Sept 2026" --period-to "30 Sept 2026" \
       --forbid clientdomain --forbid someuser
-  python tools/make_pptx_template.py Finished_CECP_Deck.pptx tmhc/render/templates/cecp_efficacy_template.pptx \
+  python tools/make_pptx_template.py Finished_CECP_Deck.pptx tmhc/products/cecp/efficacy_template.pptx \
       --product cecp --forbid clientname
   ```
-  Rows are mapped in `tools/cecp_row_map.yaml`; the detection blocks are
+  Rows are mapped in `tmhc/products/cecp/tools/row_map.yaml`; the detection blocks are
   rebuilt per threat type found in the logs.
+
+## Code layout: one tool, one folder per product
+
+Everything runs through one web console (`tmhc/web`) and one pipeline. What is
+specific to a product lives in its own folder; everything else is shared.
+
+```
+tmhc/
+  web/            the web console - one tab per product (SEP / SWP / CECP)
+  cli.py          the pipeline: evidence -> facts -> rules -> Word, review sheet, slides
+  watch.py        builds reports when evidence lands in the inbox
+  engine/         rule engine (evaluate.py) - product-neutral
+  sources/        screenshot reading (screenshots.py, ocr.py), Vision One log CSVs
+  render/         Word / PowerPoint / chart helpers shared by every product
+  checklist.py    the "Settings to fill in" sheet
+  products/
+    __init__.py   the product registry (names, rule pack, latest-build fields)
+    sep/          Standard Endpoint Protection (Apex One)
+    swp/          Server & Workload Protection
+    cecp/         Cloud Email and Collaboration Protection
+```
+
+Each product folder holds `rules.yaml` (settings, recommendations, gap wording),
+`ocr.yaml` (where each setting is on screen), `report_template.docx`,
+`efficacy_template.pptx`, `plugin.py` (its part of the pipeline: export reading,
+derived values, executive summary, slides, upload checks), the modules those use
+(`exports.py`, `derive.py`, `report.py`, `deck.py` ...) and `tools/` for remaking
+its templates. The hooks a plugin can define are listed in
+`tmhc/products/__init__.py`.
+
+Profiles keep `options.rules: apexone_sep / swp / cecp`; those names still pick
+the product.
 
 ## Other products
 
-The pipeline is product-neutral; a product needs a rule pack, a template
-and (ideally) an export parser. SEP, SWP and CECP are done. Cloud Email
-Gateway follows the same pattern:
-add `tmhc/rules/<product>.yaml`, a template made from one of your finished
-reports with `tools/make_template.py`, and an export parser in
-`tmhc/sources/` where the console offers one (for example a Server &
-Workload Protection policy export).
+The pipeline is product-neutral. A new product (for example Cloud Email Gateway)
+is a new folder in `tmhc/products/` with `rules.yaml`, `ocr.yaml`, a
+`report_template.docx` made from one of your finished reports with
+`tools/make_template.py`, an `efficacy_template.pptx` and a `plugin.py` - plus one
+line in `PRODUCTS` (`tmhc/products/__init__.py`). The console gets a tab for it
+automatically.
 
 ### CECP: which services the client has
 
@@ -338,8 +369,9 @@ Profiles without `scopes` review the Microsoft four plus any ids in the older `s
 Google consoles are not read automatically yet, so fill those in on the *Fill in settings* page. The **Service
 tables** button on the CECP dashboard tab (`/cecp/services`) shows the recommended settings of each service.
 
-The Exchange inline, Teams Chat and Google tables in `cecp_report_template.docx` are made by `tools/add_cecp_service_tables.py`
-from the rule pack, in the style of the Teams table; run it again after changing those rows in `tmhc/rules/cecp.yaml`.
+The Exchange inline, Teams Chat and Google tables in `tmhc/products/cecp/report_template.docx` are made by
+`tmhc/products/cecp/tools/add_service_tables.py` from the rule pack, in the style of the Teams table; run it again
+after changing those rows in `tmhc/products/cecp/rules.yaml`.
 
 ## Data handling
 

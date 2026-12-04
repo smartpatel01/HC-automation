@@ -2,7 +2,7 @@
 
 Usage:
     python tools/make_template.py FINISHED_REPORT.docx OUT_TEMPLATE.docx \
-        --rows tools/sep_row_map.yaml \
+        --rows tmhc/products/sep/tools/row_map.yaml \
         --replace "Acme Industries Private Limited=client_name" \
         --replace "Acme Endpoint Policy=policy_name" ...
 
@@ -174,7 +174,7 @@ def main() -> None:
     ap.add_argument("--replace", action="append", default=[],
                     help='"literal text=placeholder_name" (repeatable; longest first)')
     ap.add_argument("--rows", type=Path,
-                    help="row map (e.g. tools/sep_row_map.yaml): keep the analyst's tables row for row")
+                    help="row map (e.g. tmhc/products/sep/tools/row_map.yaml): keep the analyst's tables row for row")
     a = ap.parse_args()
     pairs = [r.split("=", 1) for r in a.replace]
     mapping = dict(sorted(((k, v) for k, v in pairs), key=lambda kv: -len(kv[0])))

@@ -1,0 +1,49 @@
+"""Cloud Email and Collaboration Protection (formerly Cloud App Security): this product's part of the pipeline.
+
+Rule pack "cecp" (rules.yaml) - one policy table per service the client has (services.py,
+picked with the service buttons on the website) - screenshot reading (ocr.yaml),
+templates in this folder (tools/add_service_tables.py makes the extra service tables).
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import derive as _derive
+from .deck import build_deck  # noqa: F401  - Product Efficacy slides
+from .exports import load_exports  # noqa: F401  - detection log, monthly report PDF
+from .report import drop_unselected_services, fill_detections, findings  # noqa: F401
+from ...render.docx_report import fill_gap_table
+
+__all__ = ["build_deck", "check_logs", "derive", "fill_gaps", "findings", "load_exports", "prepare_report", "report_mapping"]
+
+
+def derive(hc, rules) -> None:
+    hc.metrics["scope_ids"] = [sc["id"] for sc in (rules.get("policy") or {}).get("scopes", [])]
+    _derive.derive(hc)
+
+
+def prepare_report(doc, hc) -> None:
+    """Only the tables of the services reviewed for this client stay in the report."""
+    if hc.metrics.get("policy_scope_ids"):
+        drop_unselected_services(doc, hc.metrics["policy_scope_ids"])
+
+
+def fill_gaps(doc, hc) -> None:
+    """One gap table: global gaps, then per policy - and the detection charts."""
+    fill_gap_table(doc, "{{SERVER_GAPS}}", hc.gaps_server + hc.gaps_policy)
+    fill_detections(doc, hc)
+
+
+def report_mapping(doc, hc, mapping: dict) -> None:
+    for k in ("period_from", "period_to", "month_abbr", "total_scans_text"):     # no logs: "N/A"
+        mapping["{{m." + k + "}}"] = "N/A"
+
+
+def check_logs(names: list[str]) -> list[str]:
+    """Website: what the uploaded logs zip will give."""
+    csvs = [n for n in names if n.lower().endswith(".csv")]
+    pdfs = [n for n in names if n.lower().endswith(".pdf")]
+    return [f"ok: detection log found ({Path(csvs[0]).name})" if csvs else
+            "warning: no detection log CSV (result.csv) - the detection charts will be missing",
+            f"ok: monthly report PDF found ({Path(pdfs[0]).name[:60]})" if pdfs else
+            "note: no monthly report PDF - total items scanned and the scan panel will be missing"]

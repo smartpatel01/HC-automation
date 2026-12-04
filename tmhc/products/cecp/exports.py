@@ -24,6 +24,8 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+from ...models import HealthCheck
+
 MONTH_ABBR = {1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "May", 6: "June", 7: "July", 8: "Aug",
               9: "Sept", 10: "Oct", 11: "Nov", 12: "Dec"}
 
@@ -261,3 +263,35 @@ def count_sentence(ttype: str, info: dict, m: dict, short: bool = False) -> str:
     if n == 1:
         return f"There was only 1 detection of {ttype} detected from {frm} to {to}."
     return f"There was a total of {n} detections of {ttype} {verb} from {frm} to {to}."
+
+
+
+def load_exports(hc: HealthCheck, logs_dir: Path, prof: dict, opts: dict, say=print) -> None:
+    """Detection log export (result.csv) and the monthly report PDF (CECP)."""
+    pdf = find_report_pdf(logs_dir)
+    pdf_info: dict = {}
+    if pdf:
+        try:
+            pdf_info = parse_report_pdf(pdf)
+            say(f"monthly report: {pdf.name} ({pdf_info.get('total_scans', '?')} items scanned)")
+        except Exception as exc:                       # an unreadable PDF must not stop the report
+            hc.warnings.append(f"{pdf.name}: not read ({exc})")
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                png = render_total_panel(pdf, Path(tmp) / "panel.png")
+                if png:
+                    hc.metrics["_total_panel_png"] = png.read_bytes()
+        except Exception as exc:
+            hc.warnings.append(f"Total Items Scanned panel not cut from the PDF: {exc}")
+    else:
+        hc.warnings.append("No monthly report PDF in the logs - total items scanned is taken from the "
+                           "detection log only")
+    log = find_detection_log(logs_dir)
+    rows = read_detections(log) if log else []
+    if log:
+        say(f"detection log: {log.name} ({len(rows)} rows)")
+    else:
+        hc.warnings.append("No detection log export (result.csv) in the logs - detection charts need it")
+    if rows or pdf_info:
+        hc.metrics.update(detection_metrics(rows, pdf_info))
+    hc.metrics["logs_dir_files"] = sorted(p.name for p in logs_dir.rglob("*") if p.is_file())

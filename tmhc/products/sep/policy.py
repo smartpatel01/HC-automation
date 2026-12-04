@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from ..models import Fact, Source
+from ...models import Fact, Source
 
 # --------------------------------------------------------------------------
 # Component name -> friendly module name

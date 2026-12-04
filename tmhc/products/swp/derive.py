@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import datetime as dt
 
-from ..models import Fact, HealthCheck, Source
+from ...models import Fact, HealthCheck
+from .exports import version_key
 
 
 def _add(hc: HealthCheck, key: str, value, display: str, like: Fact, note: str) -> None:
@@ -78,3 +79,17 @@ def derive(hc: HealthCheck) -> None:
             st = f(f"{p}.state.{mod}")
             if st is not None and not st.value:
                 _add(hc, f"{p}.{mod}.rules", None, "N/A", st, f"{p}.state.{mod} is off")
+
+
+
+def check_console_versions(hc: HealthCheck) -> None:
+    """Warn when the console shows newer agent builds than the ones set in Settings."""
+    seen = hc.get("swp.console.dsa_versions")
+    if not seen or "|" not in str(seen.value):
+        return
+    win, lin = str(seen.value).split("|", 1)
+    for label, console, configured in (("Windows", win, hc.metrics.get("latest_dsa_windows", "")),
+                                       ("Linux", lin, hc.metrics.get("latest_dsa_linux", ""))):
+        if configured and version_key(console) > version_key(configured):
+            hc.warnings.append(f"The console offers {label} agent {console}, newer than the latest build set "
+                               f"({configured}) - update it in Settings.")

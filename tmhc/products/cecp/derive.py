@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 
-from ..models import Fact, HealthCheck, Source
+from ...models import Fact, HealthCheck, Source
 
 SERVICES = [("exo", "Exchange Online"), ("odb", "OneDrive"), ("spo", "SharePoint Online"),
             ("teams", "Microsoft Teams"), ("gm", "Gmail"), ("gdr", "Google Drive")]
@@ -56,7 +56,7 @@ def set_to_pass(text: str, names: list[str]) -> list[str]:
 
 def license_entries(text: str) -> list[tuple[dt.date, str]]:
     """Several licences in one field: "2027-10-06 (500 units); 2027-12-03 (250 units)" -> [(date, units)]."""
-    from .evaluate import _to_date
+    from ...engine.evaluate import _to_date
     out = []
     for piece in re.split(r"[;\n]|\band\b", str(text)):
         m = re.search(r"\d{4}-\d{2}-\d{2}|\d{1,2}[ /-][A-Za-z]{3,9}[ /-]\d{4}|\d{1,2}/\d{1,2}/\d{4}", piece)

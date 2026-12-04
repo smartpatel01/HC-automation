@@ -3,7 +3,7 @@
 How it works
 ------------
 1. Tesseract reads every word on the screenshot with its position.
-2. For each setting in ``rules/<pack>_ocr.yaml`` we find the page it lives on
+2. For each setting in ``products/<product>/ocr.yaml`` we find the page it lives on
    (by its title text) and the setting's label on that page.
 3. The state comes from the pixels, not from OCR:
    * checkbox / radio - the small control just left of the label is "on"
@@ -26,7 +26,6 @@ from typing import Any, Iterable, Optional
 
 import yaml
 
-RULES_DIR = Path(__file__).resolve().parent.parent / "rules"
 SCALE = 2  # OCR at 2x: console fonts are ~11px at 1366x768
 
 
@@ -285,7 +284,8 @@ class Page:
 # field extraction
 # --------------------------------------------------------------------------
 def load_specs(pack: str = "apexone_sep") -> dict:
-    p = RULES_DIR / f"{pack}_ocr.yaml"
+    from ..products import ocr_path
+    p = ocr_path(pack)
     return yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else {"fields": {}}
 
 

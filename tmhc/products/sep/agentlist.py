@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Optional
 
-from ..models import Fact, Source
+from ...models import Fact, Source
 
 # Smart Scan Agent Pattern versions are published roughly twice a day, so
 # "N releases behind" is the offline proxy for pattern age. 12 releases

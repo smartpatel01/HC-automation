@@ -1,5 +1,5 @@
 # Row map for the Cloud Email and Collaboration Protection (CECP) report
-# template (see tools/sep_row_map.yaml for the format). CECP has five
+# template (see products/sep/tools/row_map.yaml for the format). CECP has five
 # settings tables, mapped in order; rows count from 0 = table header.
 tables:
   # ---- CECP Health Check Overview

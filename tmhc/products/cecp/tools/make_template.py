@@ -1,7 +1,7 @@
 """Build the CECP report template from an analyst's finished CECP report.
 
-    python tools/make_cecp_template.py FINISHED_CECP_REPORT.docx \
-        tmhc/render/templates/cecp_report_template.docx \
+    python tmhc/products/cecp/tools/make_template.py FINISHED_CECP_REPORT.docx \
+        tmhc/products/cecp/report_template.docx \
         --client "Acme Corporation Limited" --owner "Account Owner Name" \
         --by "Lakshit" --quarter "Q4 2026" --report-date 18/11/2026 \
         --check-date "27 Oct 2026" --period-from "01 Sept 2026" --period-to "30 Sept 2026" \
@@ -33,8 +33,8 @@ from pathlib import Path
 import docx
 from docx.oxml.ns import qn
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools"))           # tools/make_template.py
 import make_template  # noqa: E402
 from tmhc.render.docx_utils import _fill_paragraph  # noqa: E402
 
@@ -184,7 +184,7 @@ def main() -> None:
     rep.update(DEFAULT_POLICIES)
     rep = dict(sorted(rep.items(), key=lambda kv: -len(kv[0])))
     import yaml
-    row_map = yaml.safe_load((Path(__file__).parent / "cecp_row_map.yaml").read_text(encoding="utf-8"))
+    row_map = yaml.safe_load((Path(__file__).parent / "row_map.yaml").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory() as tmp:
         mid = Path(tmp) / "t.docx"
         make_template.build(a.report, mid, rep, row_map)

@@ -8,10 +8,12 @@ evidence/
 screenshot_cache.json
 *.docx
 *.xlsx
-!tmhc/render/templates/*.docx
+!tmhc/products/*/report_template.docx
 # --- python ---
 __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+*.egg-info/
+build/
 *.egg-info/

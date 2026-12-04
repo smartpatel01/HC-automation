@@ -26,7 +26,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Optional
 
-from ..models import Fact, Source
+from ...models import Fact, HealthCheck, Source
 
 ENDASH = "–"
 
@@ -368,3 +368,37 @@ def risky_extension_exclusions(folder: Path) -> list[str]:
             if e in RISKY_EXTENSIONS:
                 found.add(e)
     return sorted(found)
+
+
+
+def load_exports(hc: HealthCheck, logs_dir: Path, prof: dict, opts: dict, say=print) -> None:
+    """Computers export, policy XML exports and common-object lists (Server & Workload Protection)."""
+    lw, ll = str(prof.get("latest_dsa_windows") or "").strip(), str(prof.get("latest_dsa_linux") or "").strip()
+    comp = find_export(logs_dir, r"^Computers.*\.csv$")
+    if comp:
+        facts, metrics, c = computers_facts(comp, lw, ll, hc.check_date)
+        hc.add_facts(facts)
+        hc.metrics.update(metrics)
+        if not (lw and ll):
+            hc.warnings.append("Latest Server & Workload Protection agent builds are not set - using the newest "
+                               f"seen ({metrics['newest_seen_windows']} / {metrics['newest_seen_linux']}). "
+                               "Set them on the website (Settings).")
+        say(f"computers: {metrics['deployed_agents']} agents (critical {metrics['critical']}, "
+            f"warning {metrics['warning']}, managed {metrics['managed']})")
+    else:
+        hc.warnings.append("No Computers.csv export in the logs - agent counts need the checklist")
+    for xml in sorted(logs_dir.rglob("*.xml")):
+        try:
+            facts, info = policy_facts(xml)
+        except Exception as exc:                      # not a policy export
+            hc.warnings.append(f"{xml.name}: not read ({exc})")
+            continue
+        hc.add_facts(facts)
+        if "ignored_policy" in info:
+            hc.warnings.append(f"{xml.name}: policy {info['ignored_policy']!r} is not one of the reviewed policies")
+        else:
+            say(f"policy export: {xml.name} ({len(facts)} settings)")
+    hc.add_facts(exclusion_list_facts(logs_dir))
+    risky = risky_extension_exclusions(logs_dir)
+    hc.metrics["risky_extensions"] = risky
+    hc.metrics["logs_dir_files"] = sorted(p.name for p in logs_dir.rglob("*") if p.is_file())

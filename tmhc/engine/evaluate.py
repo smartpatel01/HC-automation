@@ -10,7 +10,6 @@ import yaml
 
 from ..models import Fact, Gap, HealthCheck, ReportRow, Status
 
-RULES_DIR = Path(__file__).resolve().parent.parent / "rules"
 NOT_CAPTURED = "Not captured"
 
 
@@ -24,9 +23,8 @@ def load_rules(name: str = "apexone_sep", services: Optional[list] = None,
     set is used - every scope not marked `optional: true` - plus any opt-in
     ids listed in `services` (the older options.services setting).
     """
-    path = Path(name)
-    if not path.exists():
-        path = RULES_DIR / f"{name}.yaml"
+    from ..products import rules_path
+    path = rules_path(name)
     rules = yaml.safe_load(path.read_text(encoding="utf-8"))
     pol = rules.get("policy") or {}
     if pol.get("scopes"):
@@ -50,7 +48,8 @@ def service_choices(rules_name: str) -> list[dict]:
     """Every selectable service (policy scope) of a pack, in report order:
     [{id, label, group, name, default}] - empty for packs without scopes.
     `default` = reviewed when the profile has made no choice."""
-    path = RULES_DIR / f"{rules_name}.yaml"
+    from ..products import rules_path
+    path = rules_path(rules_name)
     if not path.exists():
         return []
     rules = yaml.safe_load(path.read_text(encoding="utf-8"))

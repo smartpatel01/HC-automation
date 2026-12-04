@@ -11,7 +11,8 @@ import yaml
 from tmhc.cli import build
 from tmhc.engine.evaluate import evaluate, load_rules
 from tmhc.models import Fact, HealthCheck, Source
-from tmhc.sources import ocr, swp_exports
+from tmhc.products.swp import exports as swp_exports
+from tmhc.sources import ocr
 
 COLS = ["Name", "Platform", "Policy", "Status Light", "Status", "Version", "Component Update Status",
         "Anti-Malware Status Light", "Web Reputation Status Light", "Device Control Status Light",
@@ -147,8 +148,8 @@ def test_swp_end_to_end_word_and_presentation(tmp_path):
 def test_presentation_templates_are_scrubbed():
     """Templates keep one prototype per slide kind, a logo placeholder and no revision history."""
     from pptx import Presentation
-    root = Path(__file__).resolve().parent.parent / "tmhc" / "render" / "templates"
-    for name in ("sep_efficacy_template.pptx", "swp_efficacy_template.pptx"):
+    root = Path(__file__).resolve().parent.parent / "tmhc" / "products"
+    for name in ("sep/efficacy_template.pptx", "swp/efficacy_template.pptx"):
         prs = Presentation(str(root / name))
         assert prs.core_properties.keywords.startswith("tmhc-efficacy:")
         assert any(sh.name == "CLIENT_LOGO" for sh in prs.slides[0].shapes)

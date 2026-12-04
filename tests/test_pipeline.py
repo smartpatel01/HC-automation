@@ -7,7 +7,8 @@ import pytest
 from tmhc.engine.evaluate import load_rules, evaluate, run_check, status_counts, NOT_CAPTURED
 from tmhc.models import Fact, HealthCheck, Source, Status
 from tmhc.render.docx_report import render
-from tmhc.sources import agentlist, policy, screenshots, v1logs
+from tmhc.products.sep import agentlist, policy
+from tmhc.sources import screenshots, v1logs
 
 
 # --------------------------------------------------------------------------- sources

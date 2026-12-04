@@ -1,15 +1,15 @@
 """Add the Exchange inline and Gmail / Google Workspace policy tables to the CECP report template.
 
-    python tools/add_cecp_service_tables.py tmhc/render/templates/cecp_report_template.docx
+    python tmhc/products/cecp/tools/add_service_tables.py tmhc/products/cecp/report_template.docx
 
-The template made from an analyst's report (tools/make_cecp_template.py) has
+The template made from an analyst's report (tools/make_template.py in this folder) has
 the four Microsoft policy tables. This adds one table per extra service of
 the rule pack - Exchange Online Inline Inbound / Outbound right after the
 Exchange table; Teams Chat, Gmail, Gmail Inline Inbound / Outbound and Google Drive after
 the Microsoft Teams table - in the same house style: every row is cloned
 from the Teams table (header, red section row, setting row, DLP row), so the
 look matches exactly, and the rows / recommended values come from
-tmhc/rules/cecp.yaml (the "CECP All Service Table" reference).
+tmhc/products/cecp/rules.yaml (the "CECP All Service Table" reference).
 
 Each block is "heading -> table -> caption"; when a report is built, the
 renderer removes the blocks of services not selected for that client and
@@ -28,9 +28,9 @@ from pathlib import Path
 import docx
 from docx.oxml.ns import qn
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from tmhc.engine.evaluate import load_rules  # noqa: E402
-from tmhc.render.docx_report import CECP_BLOCK_MARKERS, _renumber_captions  # noqa: E402
+from tmhc.products.cecp.report import CECP_BLOCK_MARKERS, _renumber_captions  # noqa: E402
 from tmhc.render.docx_utils import paragraph_text, set_cell_text  # noqa: E402
 
 # Tables added to the template, in report order:

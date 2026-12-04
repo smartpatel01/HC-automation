@@ -32,7 +32,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .. import checklist as cl
+from .. import products
 from ..engine.evaluate import load_rules, rules_for, selected_services, service_choices
+from ..products.cecp.services import chosen_services, service_of, service_tables
 from ..sources import screenshots
 from ..cli import make_checklist
 from ..watch import (DEFAULT_CONFIG, GO_FILE, _load_state, _save_state, client_status, find_evidence, iter_clients, iter_jobs,
@@ -45,85 +47,26 @@ SESSION_HOURS = 12
 COOKIE = "tmhc_session"
 EVIDENCE_EXT = {".docx", ".zip", ".csv", ".cmpolicy", ".xml"}
 # products with a rule pack: tab id -> (product name, rule pack). More as packs are added.
-PRODUCT_INFO = OrderedDict([
-    ("SEP", {"name": "Standard Endpoint Protection", "rules": "apexone_sep"}),
-    ("SWP", {"name": "Server & Workload Protection", "rules": "swp"}),
-    ("CECP", {"name": "Cloud Email and Collaboration Protection", "rules": "cecp"}),
-])
+# the products (tabs) of the console - each one is a folder in tmhc/products
+PRODUCT_INFO = OrderedDict((p.short, {"name": p.name, "rules": p.rules}) for p in products.PRODUCTS.values())
 PRODUCTS = [v["name"] for v in PRODUCT_INFO.values()]
 BUILD_RE = re.compile(r"\d+\.\d+\.\d+(\.\d+)?")
 # latest-build settings per product: (form/profile key, label, example)
-BUILD_FIELDS = {
-    "SEP": [("latest_agent_build", "Latest Apex One agent build", "14.0.20958")],
-    "SWP": [("latest_dsa_windows", "Latest Windows agent build", "20.0.3.29020"),
-            ("latest_dsa_linux", "Latest Linux agent build", "20.0.3.28120")],
-    "CECP": [],                     # SaaS - no agents
-}
-
-
-def service_tables() -> list[dict]:
-    """One table per CECP service - what Trend recommends - straight from the rule pack."""
-    choices = service_choices("cecp")
-    rules = load_rules("cecp", scopes=[c["id"] for c in choices])
-    pol = rules["policy"]
-    info = {c["id"]: c for c in choices}
-    out = []
-    for sc in pol["scopes"]:
-        sid = sc["id"]
-        sections = []
-        for g in pol.get("groups", []):
-            if g.get("only") and sid not in g["only"]:
-                continue
-            rows = [{"component": r["component"], "recommended": r.get("recommended", "")}
-                    for r in g.get("rows", [])
-                    if r.get("show", True) and not (r.get("only") and sid not in r["only"])]
-            if rows:
-                sections.append({"heading": g["heading"], "rows": rows})
-        out.append({"id": sid, "label": info[sid]["label"], "group": info[sid]["group"],
-                    "title": sc.get("default_name", sid), "optional": not info[sid]["default"],
-                    "sections": sections})
-    return out
-
-
-def chosen_services(f: Optional[dict], rules_name: str = "cecp") -> list[str]:
-    """Services ticked in a details form / profile: profile options, posted
-    buttons (scope_<id>), a form's `scopes`, else the pack's defaults."""
-    f = f or {}
-    ids = [c["id"] for c in service_choices(rules_name)]
-    posted = [i for i in ids if f.get(f"scope_{i}") or f.get(f"svc_{i}")]
-    if posted or f.get("_svc_form"):
-        return posted
-    if f.get("scopes"):
-        return [i for i in ids if i in f["scopes"]]
-    opts = dict(f.get("options") or {})
-    opts["rules"] = rules_name
-    return selected_services(opts)
-
-
-def service_of(key: str, ids: list[str]) -> str:
-    """'gm' for 'gm.asp.level' when gm is a service id, else '' (general settings)."""
-    head = str(key).split(".", 1)[0]
-    return head if head in ids else ""
+BUILD_FIELDS = {p.short: list(p.build_fields) for p in products.PRODUCTS.values() if p.build_fields}
 
 
 def product_short(prof_or_name) -> str:
     """'SEP' / 'SWP' / 'CECP' from a profile dict or a product name."""
     if isinstance(prof_or_name, dict):
-        rules = str((prof_or_name.get("options") or {}).get("rules", ""))
-        for k, v in PRODUCT_INFO.items():
-            if rules == v["rules"]:
-                return k
+        p = products.by_rules((prof_or_name.get("options") or {}).get("rules"))
+        if p:
+            return p.short
         prof_or_name = prof_or_name.get("product", "")
-    for k, v in PRODUCT_INFO.items():
-        if str(prof_or_name).strip().lower() in (v["name"].lower(), k.lower()):
-            return k
-    if re.search(r"\b(cas|cloud app security|email and collaboration)\b", str(prof_or_name), re.I):
-        return "CECP"                       # the product's former name
-    return "SEP"
+    return products.by_name(prof_or_name).short
 
 
 def _check_builds(form: dict, short: str) -> Optional[str]:
-    for key, label, ex in BUILD_FIELDS[short]:
+    for key, label, ex in BUILD_FIELDS.get(short, []):
         if not BUILD_RE.fullmatch(form.get(key, "").strip()):
             return (f"Enter {label[0].lower() + label[1:]} (e.g. {ex}). Save it in Settings so it is filled in "
                     "for every client.")
@@ -248,32 +191,8 @@ def _check_evidence(folder: Path, zip_password: str, short: str = "SEP") -> list
                 if enc:
                     z.read(enc[0], pwd=zip_password.encode() if zip_password else None)
             notes.append(f"ok: logs zip opened ({len(names)} files)")
-            base = [Path(n).name.lower() for n in names]
-            if short == "CECP":
-                csvs = [n for n in names if n.lower().endswith(".csv")]
-                pdfs = [n for n in names if n.lower().endswith(".pdf")]
-                notes.append(f"ok: detection log found ({Path(csvs[0]).name})" if csvs else
-                             "warning: no detection log CSV (result.csv) - the detection charts will be missing")
-                notes.append(f"ok: monthly report PDF found ({Path(pdfs[0]).name[:60]})" if pdfs else
-                             "note: no monthly report PDF - total items scanned and the scan panel will be missing")
-            elif short == "SWP":
-                xml = [n for n in names if n.lower().endswith(".xml")]
-                notes.append("ok: Computers.csv found" if any(b.startswith("computers") and b.endswith(".csv")
-                                                             for b in base) else
-                             "warning: no Computers.csv - agent counts and module states will be missing")
-                notes.append(f"ok: {len(xml)} policy .xml export(s) found" if xml else
-                             "warning: no policy .xml export - only screenshots will be used for policy rows")
-                for label, key in (("Intrusion Prevention events", "intrusion_prevention"),
-                                   ("Log Inspection events", "log_inspection")):
-                    notes.append(f"ok: {label} found" if any(key in b for b in base) else
-                                 f"note: no {label} CSV - that presentation slide is left out")
-            else:
-                pol = [n for n in names if n.lower().endswith(".cmpolicy")]
-                agents = [n for n in names if "agent list" in n.lower()]
-                notes.append(f"ok: policy export found ({Path(pol[0]).stem[:70]})" if pol else
-                             "warning: no .cmpolicy policy export in the zip - policy rows will be 'Not captured'")
-                notes.append("ok: Apex One agent list found" if agents else
-                             "warning: no 'Apex One Security Agent List' CSV - agent counts will be missing")
+            check = products.get(short).hook("check_logs")      # products/<product>/plugin.py
+            notes.extend(check(names) if check else [])
         except RuntimeError:
             notes.append("problem: the logs zip did not open with the server's zip password (Settings)")
         except zipfile.BadZipFile:
@@ -300,7 +219,7 @@ def _profile_from_form(form: dict, cfg: dict, ev: dict, old: Optional[dict] = No
         "customer_attendance": form.get("customer_attendance", "").strip() or "Console Access",
         "trend_attendance": form.get("trend_attendance", "").strip() or form.get("prepared_by", "").strip(),
     })
-    for key, _, _ in BUILD_FIELDS[short]:
+    for key, _, _ in BUILD_FIELDS.get(short, []):
         prof[key] = form.get(key, "").strip() or d.get(key, "")
     evidence = dict(prof.get("evidence") or {})
     evidence.update(ev)
