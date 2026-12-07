@@ -222,13 +222,16 @@ def detection_metrics(rows: list[dict], pdf: dict | None = None) -> dict:
         actions = collections.Counter(r.get("Action", "") or "Unknown" for r in sel)
         info = {"count": m["threat_counts"][ttype], "rows": len(sel), "actions": _top(actions, 10)}
         if ttype == "Malicious URLs":
-            urls = collections.Counter(re.sub(r"^[^:]{0,40}:\s*", "", r.get("Security risk / Anomaly name", ""))
+            urls = collections.Counter(defang(re.sub(r"^[^:]{0,40}:\s*", "", r.get("Security risk / Anomaly name", "")))
                                        for r in sel)
             info["urls"] = _top(urls, 10)
-        senders = collections.Counter((r.get("Sender") or f"{r.get('Scan source', '')} URL Detection".strip())
-                                      for r in sel)
+        # no sender (a OneDrive / Teams file): "Blank (OneDrive Detection)", or the source for malicious files
+        files = ttype.lower() in ("malicious files", "ransomware")
+        senders = collections.Counter(
+            (r.get("Sender") or (_source(r) if files else f"Blank ({_source(r)} Detection)" if _source(r) else "Blank"))
+            for r in sel)
         info["senders"] = _top(senders, 10)
-        recips = collections.Counter(r.get("Recipient") or r.get("Affected user", "") for r in sel)
+        recips = collections.Counter(r.get("Recipient") or r.get("Affected user", "") or _source(r) for r in sel)
         info["recipients"] = _top(recips, 10)
         users = collections.Counter(r.get("Affected user", "") for r in sel)
         info["users"] = _top(users, 10)
@@ -237,32 +240,82 @@ def detection_metrics(rows: list[dict], pdf: dict | None = None) -> dict:
     return m
 
 
+def _source(r: dict) -> str:
+    """Where a detection without sender came from: "OneDrive", "Teams Chat" ..."""
+    return (r.get("Scan source") or r.get("Service") or "").strip()
+
+
+def defang(url: str) -> str:
+    """https://a.b/c -> [https]:[/][/]a[.]b[/]c, as in the analysts' reports (links must not be clickable)."""
+    u = str(url).strip()
+    if not u or "[.]" in u:
+        return u
+    m = re.match(r"(?i)(https?|ftp)://(.*)", u)
+    scheme, rest = (m.group(1), m.group(2)) if m else ("", u)
+    rest = rest.replace(".", "[.]").replace("/", "[/]")
+    return f"[{scheme}]:[/][/]{rest}" if scheme else rest
+
+
+# how the analysts write each action in the closing line
+_ACTION_WORD = {"pass": "Passed", "quarantine": "Quarantined", "delete": "Deleted", "tag subject": "Tag Subject",
+                "move to junk email folder": "Move to Junk Email Folder", "move to spam": "Move to Spam"}
+PASS_REVIEW = "It is recommended to review the \u201cPass\u201d detection actions and take appropriate action."
+FIX_URLS = ("Configure the policy without Monitor Only mode to ensure malicious URLs are blocked or quarantined as "
+            "per the configured policy actions.")
+FIX_FILES = ("Configure the policies without Monitor Only mode with Quarantine action to ensure detections are "
+             "blocked or quarantined as per the configured policy actions.")
+
+
+def action_lines(ttype: str, info: dict) -> list[str]:
+    """The analysts' closing line(s) under a threat section."""
+    acts = [a for a, _ in info.get("actions", []) if a]
+    if not acts:
+        return []
+    low = ttype.lower()
+    passes = [a for a in acts if a.lower() == "pass"]
+    if len(passes) == len(acts):                              # everything passed
+        if low == "malicious urls":
+            return ["The detections are currently being passed. Kindly configure the policy without Monitor Only "
+                    "mode to ensure malicious URLs are blocked or quarantined as per the configured policy actions."]
+        if low in ("phishing", "malicious files", "ransomware"):
+            return ["The detections are currently being passed. Kindly configure the Exchange policy with the "
+                    "Quarantine action and other service policies without Monitor Only mode to ensure malicious "
+                    "URLs are blocked or quarantined as per the configured policy actions."]
+        return ["All the detections have been Passed.", PASS_REVIEW]
+    if len(acts) == 1:                                        # one action, not Pass
+        word = acts[0].replace("Move to Junk Email folder", "Move to Junk Email Folder")
+        done = word.lower() in ("quarantine", "delete")
+        return [f"All the detections have been {word}" + ("; no further action required." if done else ".")]
+    if not passes:                                            # several actions, none Pass
+        words = [_ACTION_WORD.get(a.lower(), a) for a in acts]
+        return [f"All the detections have been {' and '.join(words)}."]
+    # some passed: "Move to Junk Email Folder and Pass" (spam) / "Quarantined and Passed"
+    if low.startswith("spam"):
+        others = [a.replace("Move to Junk Email folder", "Move to Junk Email Folder") for a in acts if a not in passes]
+        lead = f"All the detections have been {' and '.join(others)} and Pass."
+        if any(a.lower().startswith("move to") for a in others):
+            return [lead, "Kindly check the Passed email and take necessary action accordingly."]
+        return [f"All the detections have been {' and '.join(_ACTION_WORD.get(a.lower(), a) for a in acts)}."]
+    words = " and ".join(_ACTION_WORD.get(a.lower(), a) for a in acts)
+    fix = FIX_URLS if low == "malicious urls" else FIX_FILES if low in ("phishing", "malicious files",
+                                                                         "ransomware") else PASS_REVIEW
+    return [f"All the detections have been {words}.", fix]
+
+
 def action_sentence(ttype: str, info: dict) -> str:
-    """The analysts' closing line under each threat section."""
-    acts = [a for a, _ in info.get("actions", [])]
-    if len(acts) == 1 and acts[0].lower() != "pass":
-        return f"All the detections have been {acts[0].replace('Move to Junk Email folder', 'Move to Junk Email Folder')}."
-    if acts and all(a.lower() == "pass" for a in acts):
-        if ttype == "Malicious URLs":
-            return ("The detections are currently being passed. Kindly configure the policy without Monitor Only "
-                    "mode to ensure malicious URLs are blocked or quarantined as per the configured policy actions.")
-        return ("The detections are currently being passed. Kindly configure the Exchange policy with the "
-                "Quarantine action and other service policies without Monitor Only mode to ensure malicious "
-                "URLs are blocked or quarantined as per the configured policy actions.")
-    if acts:
-        parts = ", ".join(f"{a} ({n})" for a, n in info["actions"])
-        return f"Actions taken on these detections: {parts}."
-    return ""
+    """The closing line(s) as one sentence (presentation)."""
+    return " ".join(action_lines(ttype, info))
 
 
 def count_sentence(ttype: str, info: dict, m: dict, short: bool = False) -> str:
     n = info["count"]
     frm = m.get("period_from_short" if short else "period_from", "")
     to = m.get("period_to_short" if short else "period_to", "")
-    verb = "triggered" if ttype.lower().startswith("spam") else "detected"
+    low = ttype.lower()
     if n == 1:
         return f"There was only 1 detection of {ttype} detected from {frm} to {to}."
-    return f"There was a total of {n} detections of {ttype} {verb} from {frm} to {to}."
+    verb = "were detected" if low == "phishing" else "detected" if low == "malicious urls" else "triggered"
+    return f"There was a total of {n:,} detections of {ttype} {verb} from {frm} to {to}."
 
 
 

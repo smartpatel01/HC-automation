@@ -79,7 +79,7 @@ def _grouped_findings_slides(deck: Deck, gaps) -> None:
 
 def build_deck(deck: Deck, hc: HealthCheck, logs: Optional[Path], product: str) -> None:
     from . import exports as cecp_exports
-    from .report import THREAT_ORDER
+    from .report import section_order
     from .report import findings as cecp_findings
     from .report import threat_charts
     m = hc.metrics
@@ -108,7 +108,7 @@ def build_deck(deck: Deck, hc: HealthCheck, logs: Optional[Path], product: str) 
     _text(s, lines or ["No detection logs were provided."])
 
     threats = m.get("threats") or {}
-    for ttype in [t for t in THREAT_ORDER if t in threats] + [t for t in threats if t not in THREAT_ORDER]:
+    for ttype in section_order(threats):
         info = threats[ttype]
         charts = threat_charts(ttype, info)
         count = cecp_exports.count_sentence(ttype, info, m, short=True).replace(

@@ -59,7 +59,7 @@ def test_detection_metrics_and_sentences(tmp_path):
     assert m["threat_counts"] == {"Malicious URLs": 1, "Phishing": 2, "Spam/Graymail": 5}
     assert m["period_from"] == "01 Sept 2026" and m["period_to"] == "30 Sept 2026"
     ph = m["threats"]["Phishing"]
-    assert ph["senders"][0] == ("OneDrive URL Detection", 1) or ("OneDrive URL Detection", 1) in ph["senders"]
+    assert ph["senders"][0] == ("Blank (OneDrive Detection)", 1) or ("Blank (OneDrive Detection)", 1) in ph["senders"]
     assert cecp_exports.count_sentence("Malicious URLs", m["threats"]["Malicious URLs"], m) == \
         "There was only 1 detection of Malicious URLs detected from 01 Sept 2026 to 30 Sept 2026."
     assert cecp_exports.action_sentence("Spam/Graymail", m["threats"]["Spam/Graymail"]) == \
@@ -449,8 +449,9 @@ def test_pass_actions_and_several_licences(tmp_path):
     assert "Virtual Analyzer action for Low Risk & Unrated is set to Pass. Recommended to configure it as Tag " \
            "Subject so users are aware of potential risks in emails." in texts
     assert any(t.startswith("Virtual Analyzer action for Unrated is set to Pass") for t in texts)
-    assert any(t.startswith("In Malware Scanning, some detection actions are configured as Pass (Active content, "
-                            "Worms / Trojans)") for t in texts)
+    assert any(t.startswith("In Malware Scanning, some detection actions are configured as Pass. It is "
+                            "recommended") for t in texts)
+    assert [r for r in hc.rows_policy if r.key == "exout.ms.actions"]
     assert sum("some detection actions are configured as Pass" in t for t in texts) == 1    # gmo has none
     lic = [r for r in hc.rows_server if r.key == "license.expiry"][0]
     assert lic.deployed == "06 Oct 2027 (500 units)\n03 Dec 2027 (250 units)" and lic.status.value == "good"

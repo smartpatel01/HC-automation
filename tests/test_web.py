@@ -1,5 +1,6 @@
 """Upload website: login, uploads into the inbox, safety checks."""
 import io
+import re
 import zipfile
 
 import pytest
@@ -324,3 +325,26 @@ def test_fill_in_page_widgets_and_recommendations(site):
     assert "Recommendation needed" not in client.get(url).text                        # saved: not asked again
     from tmhc.cli import saved_recommendations
     assert saved_recommendations(folder, "CECP") == {"exo.asp.collect": "Collect suspicious email is off. Enable it."}
+
+
+def test_fill_mode_ocr_or_manual(site):
+    client, cfg_path, inbox = site
+    _login(client)
+    page = client.get("/new?product=CECP").text
+    assert 'name="fill_mode" value="ocr" checked' in page and 'name="fill_mode" value="manual"' in page
+    assert "data-ocr-only" in page                                       # screenshots box hides for manual
+    prof = webapp._profile_from_form({"client_name": "Acme", "product": "CECP", "fill_mode": "manual"},
+                                     {"defaults": {}, "options": {"reader": "ocr"}}, {})
+    assert prof["options"]["fill"] == "manual" and prof["options"]["reader"] == "none"
+    back = webapp._profile_from_form({"client_name": "Acme", "product": "CECP", "fill_mode": "ocr"},
+                                     {"defaults": {}, "options": {"reader": "ocr"}}, {}, prof)
+    assert back["options"]["fill"] == "ocr" and back["options"]["reader"] == "ocr"
+    data = {"client_name": "Manual Co", "product": "Cloud Email and Collaboration Protection", "_svc_form": "1",
+            "scope_exo": "1", "scope_teams": "1", "fill_mode": "manual"}
+    r = client.post("/new", data=data, files={"logs_zip": ("logs.zip", _logs_zip())}, follow_redirects=False)
+    url = r.headers["location"]
+    page = client.get(url + "/checklist").text
+    assert "Filling in manually" in page and "svc-card-pick" not in page
+    cards = re.findall(r'class="card svc-table-card" style="padding:0" data-svc="(\w+)"', page)
+    assert cards == ["exo", "teams"]                                     # only the client's services
+    assert 'data-svc="spo"' not in page and "Not captured in the last report" not in page   # each row once

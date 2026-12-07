@@ -100,8 +100,17 @@ def dark_bar_png(title: str, items: list[tuple[str, int]], vertical: bool = Fals
         ax = fig.add_axes([0.42, 0.12, 0.52, 0.72])
         ys = list(range(n))[::-1]
         ax.barh(ys, vals, color=_BAR, height=0.55 if n > 3 else 0.45, edgecolor="#2f86b8", linewidth=0.6)
+        if n <= 2:                              # one or two bars stay slim, as in the analysts' charts
+            ax.set_ylim(-0.9, n - 0.1)
         ax.set_yticks(ys)
-        ax.set_yticklabels([_wrap(lb) for lb in labels], color=_TXT, fontsize=6.5 if n > 5 else 7)
+        if n <= 4 and not any(lb.startswith("[http") for lb in labels):   # few names: up to three lines
+            def _lines(lb):
+                parts = textwrap.wrap(lb, 30, break_long_words=True) or [lb]
+                return "\n".join(parts[:2] + ([_wrap(" ".join(parts[2:]), 30)] if len(parts) > 2 else []))
+            ticks = [_lines(lb) for lb in labels]
+        else:
+            ticks = [_wrap(lb, 36) for lb in labels]           # URLs and long lists: one line, cut with ...
+        ax.set_yticklabels(ticks, color=_TXT, fontsize=6.5 if n > 5 else 7)
         for y, v in zip(ys, vals):
             ax.text(v + top * 0.02, y, str(v), color=_TXT, fontsize=6.5, va="center")
         ax.set_xlim(0, top * 1.18)
@@ -111,6 +120,8 @@ def dark_bar_png(title: str, items: list[tuple[str, int]], vertical: bool = Fals
             ax.set_xticks([x * 0.5 for x in range(int(top * 1.18 / 0.5) + 1)])
         elif top <= 12:
             ax.set_xticks(range(0, int(top * 1.18) + 1, 2 if top > 6 else 1))
+        from matplotlib.ticker import FuncFormatter
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))      # 0, 0.5, 1 - not 0.0
     ax.set_facecolor("none")
     ax.set_axisbelow(True)
     for s in ax.spines.values():
@@ -134,10 +145,12 @@ def dark_pie_png(title: str, items: list[tuple[str, int]]) -> Optional[bytes]:
                        wedgeprops={"linewidth": 0.8, "edgecolor": "#3a3a3a"})
     total = sum(vals) or 1
     import math
+    # a sliver that would read "0%": label every slice with its count instead ("Pass, 2")
+    counts = any(0 < v / total < 0.01 for v in vals)
     for wdg, (name, v) in zip(wedges, items):
         ang = (wdg.theta2 + wdg.theta1) / 2 if len(vals) > 1 else -60
         x, y = math.cos(math.radians(ang)), math.sin(math.radians(ang))
-        ax.annotate(f"{name}, {round(100 * v / total)}%", xy=(0.95 * x, 0.95 * y), xytext=(1.35 * x + 0.25, 1.15 * y),
+        ax.annotate(f"{name}, {v:,}" if counts else f"{name}, {round(100 * v / total)}%", xy=(0.95 * x, 0.95 * y), xytext=(1.35 * x + 0.25, 1.15 * y),
                     fontsize=6.5, color="#262626", ha="left", va="center",
                     bbox={"boxstyle": "square,pad=0.35", "fc": "white", "ec": "#bfbfbf", "lw": 0.5},
                     arrowprops={"arrowstyle": "-", "color": "#d9d9d9", "lw": 0.6})

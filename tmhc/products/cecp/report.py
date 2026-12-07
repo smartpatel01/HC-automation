@@ -75,6 +75,16 @@ def _renumber_captions(doc) -> None:
                 t.text = ""
 
 
+# Advanced Spam Protection findings summed up in one line (as in the analysts' summaries)
+ASP_GROUP = {"asp.susp_sender": "Suspicious Senders", "asp.other_signals": "Other Unusual Signals",
+             "asp.dns": "Display Name Spoofing Detection", "asp.graymail": "Graymail Detection",
+             "asp.bec": "Writing Style Analysis for BEC", "asp.inactive_sender": "Sender inactivity (30 days) detection"}
+
+
+def _join_and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
 def _cecp_subs(gaps: list[Gap], m: dict) -> list[str]:
     """Short sub-bullets for one policy block of the CECP executive summary."""
     out: list[str] = []
@@ -88,16 +98,17 @@ def _cecp_subs(gaps: list[Gap], m: dict) -> list[str]:
         if k == "apply_all":
             out.append(f"{m.get('exo_incoming_modules_bold') or 'Some modules'} are currently applied only to "
                        f"**incoming messages.**")
-        elif k in ("asp.susp_sender", "asp.other_signals"):
-            names = [n for kk, n in (("asp.susp_sender", "Suspicious Senders"),
-                                     ("asp.other_signals", "Other Unusual Signals")) if kk in base]
-            done.update(("asp.susp_sender", "asp.other_signals"))
-            out.append("In Advanced Spam Protection " + " and ".join(f"**{n}**" for n in names) +
+        elif k in ASP_GROUP:                    # "In Advanced Spam Protection A, B and C are disabled."
+            names = [n for kk, n in ASP_GROUP.items() if kk in base]
+            done.update(ASP_GROUP)
+            out.append("In Advanced Spam Protection " + _join_and([f"**{n}**" for n in names]) +
                        (" are disabled." if len(names) > 1 else " is disabled."))
             continue
         elif k in ("ms.ac_office", "ms.ac_other"):
             done.update(("ms.ac_office", "ms.ac_other"))
-            out.append("In Malware Scanning **Active Content** detection is disabled.")
+            which = ("" if "ms.ac_office" in base and "ms.ac_other" in base else
+                     " in Microsoft Office files" if "ms.ac_office" in base else " in other file format")
+            out.append(f"In Malware Scanning **Active Content{which}** detection is disabled.")
             continue
         elif k == "fb":
             out.append("**File Blocking** is disabled." if exo else "File Blocking is disabled.")
@@ -110,7 +121,11 @@ def _cecp_subs(gaps: list[Gap], m: dict) -> list[str]:
         elif k == "ci":
             out.append("**Correlated Intelligence** is disabled.")
         elif k == "target":
-            out.append(f"Policy is configured for selected {'domains' if (g.key or '').startswith('ex') and not exo else 'users'} only.")
+            if (g.key or "").startswith("spo."):
+                out.append("The Targets are configured as **Selected Sites** only.")
+            else:
+                out.append(f"Policy is configured for selected "
+                           f"{'domains' if (g.key or '').startswith('ex') and not exo else 'users'} only.")
         elif k == "wrs.toc":
             out.append("In Web Reputation **Time Of Click** is disabled.")
         elif k == "monitor_only":
@@ -169,24 +184,44 @@ CHART_WIDTH = Emu(3852000)          # the analysts' chart size
 
 THREAT_ORDER = ["Ransomware", "Malicious files", "Malicious URLs", "Phishing", "Spam/Graymail", "BEC",
                 "Scam", "Anomalies", "Data Loss Prevention"]
+# in the overall chart, but no section of their own (as in the analysts' reports)
+NO_SECTION = ("active content", "blocked object", "anomal")
+
+
+def section_order(threats: dict) -> list[str]:
+    """Threat sections in report order: alphabetical, without the summary-only types."""
+    return sorted((t for t in threats if not t.lower().startswith(NO_SECTION)), key=str.lower)
+
+
+def _titled(base: str, items: list) -> str:
+    return f"Top {len(items)} {base}" if len(items) >= 8 else base
 
 
 def threat_charts(ttype: str, info: dict) -> list[tuple[str, list, bool]]:
-    """(title, items, vertical) for each chart of a threat block, as in the analysts' reports."""
+    """(title, items, vertical) for each chart of a threat block, as in the analysts' reports:
+    horizontal bars of the top URLs / senders / recipients, then the "Action" pie."""
     charts: list[tuple[str, list, bool]] = []
     low = ttype.lower()
-    if "url" in low and info.get("urls"):
-        charts.append((f"URL Detected in {ttype}", info["urls"][:5], True))
-    elif low.startswith("spam"):
-        if info.get("senders"):
-            charts.append((f"Top {len(info['senders'])} Sender in {ttype}", info["senders"], False))
-        if info.get("recipients"):
-            charts.append((f"Top {len(info['recipients'])} Recipient in {ttype}", info["recipients"], False))
-    else:
-        if info.get("senders") and low in ("phishing", "bec", "scam"):
-            charts.append((f"Sender/Source of {ttype} Detection", info["senders"], False))
-        if info.get("users"):
-            charts.append((f"Affected User in {ttype}", info["users"], False))
+    senders, recips, users = info.get("senders") or [], info.get("recipients") or [], info.get("users") or []
+    if low == "malicious urls" and info.get("urls"):
+        urls = info["urls"]
+        charts.append(("Top %d URL in Malicious URLs" % len(urls) if len(urls) >= 8 else
+                       "URLs detected in Malicious URLs", urls, False))
+    elif low in ("malicious files", "ransomware"):
+        if senders:
+            charts.append((f"Sender/Scan Source in {ttype}", senders, False))
+        if recips:
+            charts.append((f"Recipient/Source in {ttype}", recips, False))
+    elif low == "phishing":
+        if senders:
+            charts.append((_titled(f"Sender in {ttype}", senders), senders, False))
+        if users:
+            charts.append((_titled(f"Affected User in {ttype}", users), users, False))
+    else:                                       # Spam/Graymail, BEC, Scam ...
+        if senders:
+            charts.append((_titled(f"Sender in {ttype}", senders), senders, False))
+        if recips:
+            charts.append((_titled(f"Recipient in {ttype}", recips), recips, False))
     if info.get("actions"):
         charts.append(("Action", info["actions"], None))
     return charts
@@ -210,7 +245,7 @@ def fill_detections(doc, hc: HealthCheck) -> None:
         _replace_picture_after(doc, "The total number of Items scanned", panel)
     counts = sorted((m.get("threat_counts") or {}).items(), key=lambda kv: -kv[1])
     if counts:
-        png = dark_bar_png(f"Threat Detected in {m.get('month_name', '')}".strip(), counts)
+        png = dark_bar_png(f"Threat Detected In {m.get('month_name', '')}".strip(), counts)
         if png:
             _replace_picture_after(doc, "Over-all Threat Detection summary", png)
 
@@ -236,7 +271,7 @@ def fill_detections(doc, hc: HealthCheck) -> None:
         return el
 
     threats = m.get("threats") or {}
-    order = [t for t in THREAT_ORDER if t in threats] + [t for t in threats if t not in THREAT_ORDER]
+    order = section_order(threats)
     if not order:
         put(count, f"No threats were detected from {m.get('period_from', 'N/A')} to {m.get('period_to', 'N/A')}."
             if m.get("period_from") else "No detection log was provided.")
@@ -254,8 +289,7 @@ def fill_detections(doc, hc: HealthCheck) -> None:
             anchor.addnext(el)
             anchor = el
             Paragraph(el, doc._body).add_run().add_picture(io.BytesIO(png), width=CHART_WIDTH)
-        line = cecp_exports.action_sentence(ttype, info)
-        if line:
+        for line in cecp_exports.action_lines(ttype, info):
             put(action, line)
     for p in (head, count, pic, action):
         body.remove(p)

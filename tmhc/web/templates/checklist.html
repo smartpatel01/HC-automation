@@ -5,7 +5,8 @@
 <p class="sub">Settings the policy export and logs don't cover. Values read from screenshots are pre-filled - check them. Fill what you know and save; the report rebuilds by itself. A blank field shows as "Not captured" in the report.
 {% if st.status in ('building','queued') %}<br><b>The report is building now</b> - you can fill and save already; it rebuilds again with your values.{% endif %}</p>
 <form method="post" action="{{ url }}/checklist">
-{% if services %}<div class="card svc-card-pick"><h2 style="margin:0 0 4px">Services the client has</h2>
+{% if services and manual %}<div class="card"><h2 style="margin:0 0 4px">Filling in manually</h2><p class="muted" style="margin:0">Only the services selected for this client are shown: <b>{% for s in services if s.id in chosen %}{{ s.label }}{{ ', ' if not loop.last }}{% endfor %}</b>. To change them, use the service buttons in <a href="{{ url }}">Report details</a>.</p></div>
+{% elif services %}<div class="card svc-card-pick"><h2 style="margin:0 0 4px">Services the client has</h2>
 <p class="muted" style="margin:0 0 12px">Select the services this client uses &ndash; only their tables are shown below and put in the report. Saving with a different selection rebuilds the report with those service tables.</p>
 {% set svc_list = services %}{% set svc_on = chosen %}{% set svc_toggle = true %}{% include "_services.html" %}
 <p class="svc-changed msg warn" hidden style="margin:12px 0 0"><span>Service selection changed &ndash; <b>Save and rebuild report</b> (bottom of the page) to apply it.</span></p></div>{% endif %}

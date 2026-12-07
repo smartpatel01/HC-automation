@@ -229,6 +229,14 @@ def _profile_from_form(form: dict, cfg: dict, ev: dict, old: Optional[dict] = No
     prof["evidence"] = evidence
     prof["options"] = dict(old.get("options") if old and old.get("options") else (cfg.get("options") or {"reader": "ocr"}))
     prof["options"]["rules"] = PRODUCT_INFO[short]["rules"]
+    # how the settings are filled: from the screenshots (OCR) or by hand on "Fill in settings"
+    fill = str(form.get("fill_mode") or prof["options"].get("fill") or "ocr").lower()
+    fill = "manual" if fill == "manual" else "ocr"
+    prof["options"]["fill"] = fill
+    if fill == "manual":
+        prof["options"]["reader"] = "none"                    # no screenshot reading
+    elif str(prof["options"].get("reader", "")).lower() in ("", "none"):
+        prof["options"]["reader"] = (cfg.get("options") or {}).get("reader") or "ocr"
     if service_choices(PRODUCT_INFO[short]["rules"]):
         prof["options"]["scopes"] = chosen_services(form, PRODUCT_INFO[short]["rules"])
     else:
@@ -849,12 +857,16 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         choices_ = service_choices((prof.get("options") or {}).get("rules", "apexone_sep"))
         chosen = chosen_services({"options": prof.get("options")}, (prof.get("options") or {}).get("rules", "cecp")) \
             if choices_ else []
+        manual = str((prof.get("options") or {}).get("fill", "")).lower() == "manual"
+        if manual:                                     # every row once: General + the client's service tables
+            first, rest = [], rows
         cards = [{"id": c["id"], "label": c["label"], "group": c["group"], "title": c["name"],
-                  "rows": [r for r in rest if r["svc"] == c["id"]]} for c in choices_]
+                  "rows": [r for r in rest if r["svc"] == c["id"]]} for c in choices_
+                 if not manual or c["id"] in chosen]           # manual filling: only the client's services
         if choices_:
             rest = [r for r in rest if not r["svc"]]
         return render(request, "checklist.html", url=_job_url(folder), first=first, rest=rest, blanks=blanks,
-                      services=choices_, chosen=chosen, cards=cards,
+                      services=choices_, chosen=chosen, cards=cards, manual=manual,
                       built=(folder / ".not_captured.json").exists(), st=client_status(folder),
                       prof=prof, quarter=quarter_of(prof), short=product_short(prof), active="clients")
 

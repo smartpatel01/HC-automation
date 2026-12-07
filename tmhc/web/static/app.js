@@ -290,3 +290,19 @@
     });
   });
 })();
+
+/* "How to fill the settings": filling in manually needs no screenshots upload */
+(function () {
+  "use strict";
+  var boxes = document.querySelectorAll("input[name=fill_mode]");
+  if (!boxes.length) return;
+  function apply() {
+    var manual = [].some.call(boxes, function (b) { return b.checked && b.value === "manual"; });
+    document.querySelectorAll("[data-ocr-only]").forEach(function (el) {
+      el.hidden = manual; el.style.display = manual ? "none" : "";
+      el.querySelectorAll("input").forEach(function (i) { i.disabled = manual; });
+    });
+  }
+  boxes.forEach(function (b) { b.addEventListener("change", apply); });
+  apply();
+})();

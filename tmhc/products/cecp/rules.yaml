@@ -175,7 +175,7 @@ policy:
         - {component: Retro Scan & Auto Remediate, recommended: Enable, key: exo.wrs.retro, check: enabled,
            gap: "Retro Scan & Auto Remediate in Web Reputation is disabled; recommended to enable it to retroactively scan historical URLs using updated web reputation patterns and automatically remediate emails containing newly identified malicious or suspicious URLs."}
         - {component: Time of click Protection, recommended: Enable, key: exo.wrs.toc, check: enabled,
-           gap: "In Web Reputation, Time of Click is disabled, it is recommended to enable the same as this feature allows taking actions based on the risk level to protect Exchange Online users against potential risks when users click URLs."}
+           gap: {"disabled(monitor only)": "In Web Reputation, Time of Click is disabled(Monitor Mode Policy), it is recommended to enable the same as this feature allows taking actions based on the risk level to protect Exchange Online users against potential risks when users click URLs.", "_": "In Web Reputation, Time of Click is disabled, it is recommended to enable the same as this feature allows taking actions based on the risk level to protect Exchange Online users against potential risks when users click URLs."}}
         - {component: Exception, recommended: Review, key: exo.wrs.exception, check: disabled, pass: info, fail: info,
            gap: "There is Exception configured in Web Reputation. It is recommended to review these exceptions and remove any that are no longer necessary."}
         - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: exo.wrs.actions, check: {contains: [Quarantine, Delete]}, actions: ex_wrs, no_gap_if: exo.monitor_only,
@@ -294,8 +294,8 @@ policy:
            gap: In Malware Scanning Allow Trend Micro to collect suspicious file information to improve its detection capabilities is currently disabled. It is recommended to enable this setting to enhance malware detection accuracy and improve protection against emerging threats.}
         - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.actions", check: {contains: [Quarantine, Delete, recommended action]}, actions: email_ms, only: [gm, gmi, gmo]}
         - {component: Unscannable / oversize files, recommended: Quarantine, key: '{p}.ms.unscannable_ok', check: enabled, show: false, gap: "In Malware Scanning action for Unscannable compressed files and Size of the mail attachment exceeds 150 MB are currently configured as Pass. It is recommended to configure it as Quarantine to prevent any threat from reaching users.", only: [gm, gmi, gmo]}
-        - {component: Actions set to Pass, recommended: Quarantine, key: '{p}.ms.pass_ok', check: enabled, show: false, ask: false, only: [gmo],
-           gap: "In Malware Scanning, some detection actions are configured as Pass ({deployed}). It is recommended to configure them as Quarantine, as per organizational requirements, to prevent emails containing malicious content from being sent to external recipients."}
+        - {component: Actions set to Pass, recommended: Quarantine, key: "{p}.ms.pass_ok", check: enabled, show: false, ask: false, only: [gmo],
+           gap: "In Malware Scanning, some detection actions are configured as Pass. It is recommended to configure them as Quarantine, as per organizational requirements, to prevent emails containing malicious content from being sent to external recipients."}
     - heading: File Blocking
       only: [gm, gmi, gmo]
       rows:
@@ -383,8 +383,8 @@ policy:
         - {component: "Active content (both)", recommended: Enable, key: "{p}.ms.ac_both_off", check: disabled, show: false, ask: false, only: [exout],
            gap: "In Malware Scanning, ‘Detect active content in Microsoft Office files’ and ‘Detect active content in other file formats’ are disabled for outbound emails. It is recommended to enable both settings to detect potentially malicious active content in outgoing attachments and prevent the transmission of malicious files to external recipients."}
         - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.actions", check: {contains: [Quarantine, Delete, recommended action]}, actions: email_ms}
-        - {component: Actions set to Pass, recommended: Quarantine, key: '{p}.ms.pass_ok', check: enabled, show: false, ask: false, only: [exout],
-           gap: "In Malware Scanning, some detection actions are configured as Pass ({deployed}). It is recommended to configure them as Quarantine, as per organizational requirements, to prevent emails containing malicious content from being sent to external recipients."}
+        - {component: Actions set to Pass, recommended: Quarantine, key: "{p}.ms.pass_ok", check: enabled, show: false, ask: false, only: [exout],
+           gap: "In Malware Scanning, some detection actions are configured as Pass. It is recommended to configure them as Quarantine, as per organizational requirements, to prevent emails containing malicious content from being sent to external recipients."}
     - heading: File Blocking
       only: [exin, exout]
       rows:

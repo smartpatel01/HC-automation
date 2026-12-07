@@ -13,6 +13,10 @@
 {% endfor %}{% endfor %}
 <div class="svc-field" data-product="Cloud Email and Collaboration Protection" style="grid-column:1/-1"><label>Services the client has <span class="hint">click to select &ndash; only the selected services get a table, gaps and checklist rows in the report</span></label>
 {% set svc_list = service_choices('cecp') %}{% set svc_on = chosen_services(f) %}{% set svc_toggle = false %}{% include "_services.html" %}</div>
+<div class="fill-field" style="grid-column:1/-1"><label>How to fill the settings <span class="hint">read them from the console screenshots, or fill them in yourself on <i>Fill in settings</i></span></label>
+{% set fm = (f.fill_mode or ((f.options or {}).fill if f.options else '') or 'ocr') %}<div class="svc-btns fill-pick">
+<label class="svc-btn"><input type="radio" name="fill_mode" value="ocr" {{ 'checked' if fm != 'manual' }}><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Read screenshots (OCR)</span></label>
+<label class="svc-btn"><input type="radio" name="fill_mode" value="manual" {{ 'checked' if fm == 'manual' }}><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Fill in manually</span></label></div></div>
 <div><label>Health check date <span class="hint">blank = read from screenshots</span></label><input type="date" name="check_date" value="{{ f.check_date if f.check_date and f.check_date!='auto' else '' }}"></div>
 <div><label>Report date</label><input type="date" name="report_date" value="{{ f.report_date or '' }}"></div>
 <div><label>Quarter <span class="hint">blank = from check date</span></label><input type="text" name="quarter" value="{{ f.quarter if f.quarter and f.quarter!='auto' else '' }}" placeholder="e.g. Q4 2026"></div>
