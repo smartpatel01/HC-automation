@@ -380,6 +380,9 @@ def process(folder: Path, cfg: dict, progress=None) -> str:
             pending.append({"key": r.key, "section": r.section, "setting": r.group or r.component,
                             "recommended": r.recommended})
     (folder / ".not_captured.json").write_text(json.dumps(pending, indent=1), encoding="utf-8")
+    # findings with no recommendation wording yet - the website asks for one
+    (folder / ".missing_recs.json").write_text(json.dumps(hc.metrics.get("missing_recs", []), indent=1),
+                                               encoding="utf-8")
 
     counts = status_counts(hc)
     missing = sorted({r.key for r in hc.rows_server + hc.rows_policy if r.deployed == NOT_CAPTURED})

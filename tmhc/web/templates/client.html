@@ -18,6 +18,12 @@
 {% if pending and st.status not in ('building','queued') %}<div class="msg warn">
 <span><b>{{ pending }} setting{{ 's' if pending != 1 }} "Not captured"</b> in this report. Fill them in and the report rebuilds without them.</span>
 <a class="btn small warn" href="{{ url }}/checklist">Fill now</a></div>{% endif %}
+{% if missing_recs %}<div class="card rec-card"><h2>Recommendation needed ({{ missing_recs|length }})</h2>
+<p class="muted" style="margin:4px 0 12px">These settings are not as Trend recommends, but there is no recommendation wording for them yet, so they are not in the gap table. Write it once &ndash; it is saved and used in every later report.</p>
+<form method="post" action="{{ url }}/recommendations">{% for m in missing_recs %}<div class="rec-item"><div><b>{{ m.component }}</b> <span class="cl-ctx" style="display:inline">{{ m.section }}{% if m.policies %} &middot; {{ m.policies|join(', ') }}{% endif %}</span><div class="muted" style="font-size:12.5px">Deployed: {{ m.deployed }}</div></div>
+<textarea name="rec::{{ m.key }}" rows="2" placeholder="e.g. {{ m.component }} is ... It is recommended to ..."></textarea></div>{% endfor %}
+<div class="actions"><button class="btn">Save and rebuild report</button></div></form></div>{% endif %}
+{% if request.query_params.get('recs') %}<p class="msg ok">{{ request.query_params.get('recs') }} recommendation(s) saved for future reports &ndash; the report is being rebuilt.</p>{% endif %}
 {% if request.query_params.get('saved') %}<p class="msg ok">Checklist saved ({{ request.query_params.get('saved') }} changes) &ndash; the report is being rebuilt.</p>{% endif %}
 
 <div class="two"><div>

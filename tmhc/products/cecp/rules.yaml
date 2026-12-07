@@ -22,14 +22,14 @@ server:
         - {component: License, recommended: Within term, key: license.expiry, check: date_future, fail: critical,
            gap: "The license has expired or expiry could not be confirmed ({deployed}). Renew the license to keep protection and updates."}
         - {component: User Count, recommended: Within term, key: cecp.user_count, check: info}
-        - {component: Services, recommended: As per Client Requirement, key: cecp.services, check: enabled}
+        - {component: Services, recommended: As per Client Requirement, key: cecp.services, check: enabled, ask: false}
         - {component: Approved/Blocked Lists, recommended: Review, key: cecp.lists, check: info}
-        - {component: High Profile Domain, recommended: Configure, key: cecp.hp_domain, check: enabled,
+        - {component: High Profile Domain, recommended: Configure, key: cecp.hp_domain, check: enabled, choices: [Configured, Not configured], choice_values: {Configured: true, Not configured: false},
            gap: "High Profile Domains are not configured; it is recommended to configure High Profile Domains as it helps to enhance the security by preventing cyber threats related to domain forgery and impersonation."}
-        - {component: High Profile User, recommended: Configure, key: cecp.hp_user, check: enabled,
+        - {component: High Profile User, recommended: Configure, key: cecp.hp_user, check: enabled, choices: [Configured, Not configured], choice_values: {Configured: true, Not configured: false},
            gap: "High-Profile User is not configured. It is recommended to identify and configure High-Profile Users to mitigate the risk of Business Email Compromise (BEC) attacks. Enabling High-Profile User protection ensures proactive monitoring and safeguards critical business communications from targeted cyber threats."}
-        - {component: Internal Domain, recommended: Configure, key: cecp.internal_domain, check: enabled,
-           gap: "Internal Domain List is not configured, recommended to add the organization's domains to distinguish incoming email traffic."}
+        - {component: Internal Domain, recommended: Configure, key: cecp.internal_domain, check: enabled, choices: [Configured, Not configured], choice_values: {Configured: true, Not configured: false},
+           gap: Internal domains are not configured. It is recommended to add internal domains to enhance email policy accuracy and trusted email identification.}
         - {component: Suspicious Object List, recommended: Enable, key: cecp.suspicious_objects, check: enabled, pass: info,
            gap: "Suspicious Object List is disabled, recommended to enable it to use the Vision One suspicious URL and file lists during scanning."}
         - {component: Attachment Password Guessing, recommended: Configure with Password, key: cecp.pwd_guess,
@@ -37,6 +37,8 @@ server:
            gap: "Attachment Password Guessing is disabled, recommended to enable it so password-protected attachments can be opened and scanned."}
         - {component: DLP Policy, recommended: Enable, key: cecp.dlp_any, check: enabled, show: false, gap_rank: 1,
            gap: "DLP Policy is not configured for any of the services, it is recommended to configure at least one DLP policy with Pass action to monitor activity. And, if needed, create a new Policy with Delete or Quarantine action for specific templates after analyzing logs."}
+        - {component: API-based protection, recommended: Enable, key: cecp.api_mode, check: enabled, show: false, ask: false,
+           gap: "API-based protection policy is not enabled; recommended to enable it. API-based protection offers broader coverage by scanning inbound, outbound, and internal emails with advanced detection features, whereas inline mode provides fewer capabilities."}
 
 policy:
   title: Advanced Threat Protection Policy
@@ -45,6 +47,25 @@ policy:
   # without a choice the four Microsoft services are reviewed (optional: true = off by default).
   # label / group: the service buttons; ask_names: the policy name is asked in the checklist.
   ask_names: true
+  # one dropdown per threat type on the "Fill in settings" page (rows with `actions:`)
+  action_sets:
+    ex_asp: {types: [Spam, Malicious content, Graymail, Scam, BEC, Phishing, Ransomware, Blocked sender/header, Unusual signal],
+             options: [Tag subject, Delete, Quarantine, Move to Junk Email folder, Pass],
+             per_type: {Unusual signal: [Add Disclaimer, Tag subject, Pass]}}
+    exin_asp: {types: [Spam, Malicious content, Graymail, Scam, BEC, Phishing, Ransomware, Blocked sender/header],
+               options: [Tag subject, Delete, Quarantine, Move to Junk Email folder, Pass]}
+    gm_asp: {types: [Spam, Malicious content, Graymail, Scam, BEC, Phishing, Ransomware, Blocked sender/header],
+             options: [Tag subject, Delete, Quarantine, Move to Spam, Label email, Pass]}
+    gmo_asp: {types: [Spam, Malicious content, Scam, Phishing, Ransomware, Blocked sender/header],
+              options: [Tag subject, Delete, Quarantine, Move to Spam, Label email, Pass]}
+    email_ms: {modes: [TrendAI recommended action, Custom action],
+               types: [Active content, Virus, Worms / Trojans, Packed files, Other malicious code, Spyware / Grayware,
+                       Ransomware, Unscannable compressed files, Size of file attachments exceeds 150 MB],
+               options: [Quarantine, Delete, Replace with text/file, Sanitize File, Tag subject, Pass]}
+    ex_wrs: {types: [Risky URLs, Blocked URL List], options: [Quarantine, Delete, Tag subject, Move to Junk Email folder, Pass]}
+    gm_wrs: {types: [Risky URLs, Blocked URL List], options: [Quarantine, Delete, Tag subject, Move to Spam, Label email, Pass]}
+    ex_va: {types: [High Risk, Medium Risk, Low Risk, Unrated], options: [Quarantine, Delete, Tag subject, Move to Junk Email folder, Pass]}
+    gm_va: {types: [High Risk, Medium Risk, Low Risk, Unrated], options: [Quarantine, Delete, Tag subject, Move to Spam, Label email, Pass]}
   scopes:
     - {id: exo, label: Exchange Online, group: Exchange / Microsoft Service, name: "{m.exo_policy_name}", default_name: Default Exchange Policy ATP}
     - {id: exin, label: "Exchange Inline – Inbound", group: Exchange / Microsoft Service, optional: true, name: "{m.exin_policy_name}", default_name: Exchange Online (Inline Mode) Policy ATP - Inbound}
@@ -68,56 +89,63 @@ policy:
     - heading: General
       only: [exo]
       rows:
-        - {component: Mode, recommended: Enforced, key: exo.monitor_only, check: disabled, show: false,
-           gap: "The policy is currently configured in Monitor Only mode. It is recommended to switch to actionable mode and configure the action as “Quarantine” to ensure detected threats are isolated instead of only being logged, preventing potentially malicious emails from reaching users' inboxes."}
-        - {component: Target, recommended: Target group, key: exo.target, check: {contains: [All]},
+        - {component: Mode, recommended: Enforced, key: exo.monitor_only, check: disabled, show: false, choices: [Enforced, Monitor only], choice_values: {Enforced: false, Monitor only: true},
+           gap: "Exchange Online policy is currently configured in Monitor Only mode. It is recommended to switch to actionable mode and configure the action as “Quarantine” to ensure detected threats are isolated instead of only being logged, preventing potentially malicious emails from reaching users' inboxes."}
+        - {component: Advanced Threat Protection, recommended: Enable, key: exo.atp, check: enabled, fail: critical, show: false,
+           gap: "Advanced Threat Protection is disabled. It is recommended to enable it to detect and protect against emerging and targeted threats, helping prevent unauthorized access, data theft, and other targeted attacks against the organization's environment."}
+        - {component: Target, recommended: Target group, key: exo.target, check: {contains: [All]}, choices: [All users, Selected users],
            gap: "The policy is currently applied to {deployed} only. Recommended to configure the policy for all users to ensure consistent protection across the organization."}
         - {component: Do not scan the Junk Email folder, recommended: Disable, key: exo.skip_junk, check: disabled,
            gap: "Do not scan the Junk Email folder is enabled, recommended to disable it so messages in the Junk Email folder are also scanned."}
-        - {component: Apply to, recommended: All Messages, key: exo.apply_all, check: enabled, show: false,
-           gap: "{m.exo_incoming_modules} are currently applied only to incoming messages. It is recommended to apply them to all messages to detect threats in incoming, internal, and outbound emails, reducing the risk of malware spread and compromised accounts."}
+        - {component: Apply to, recommended: All Messages, key: exo.apply_all, check: enabled, show: false, ask: false,
+           gap: "{m.exo_incoming_modules} are currently applied only to incoming messages. It is recommended to apply them to all messages to ensure that threats are detected not only from external sources but also from internal and outbound emails, reducing the risk of malware spread and compromised accounts."}
     - heading: Advanced Spam Protection
       only: [exo]
       rows:
         - {component: Advanced Spam Protection, recommended: Enable, key: exo.asp, check: enabled, fail: critical,
-           gap: "Advanced Spam Protection is disabled, recommended to enable it to detect spam, phishing, BEC and scam messages."}
+           gap: "Advanced Spam Protection is disabled. It is recommended to enable it to strengthen protection against graymail, scam, Business Email Compromise (BEC), ransomware, advanced phishing, and other unwanted or high-profile email threats."}
         - {component: Collect Suspicious email, recommended: Enable, key: exo.asp.collect, check: enabled}
-        - {component: Apply to, recommended: All Messages, key: exo.asp.apply, check: {equals: All}, fail: good}
-        - {component: Detection Level, recommended: Medium, key: exo.asp.level, check: {in: [Medium, High]},
-           gap: "The Advanced Spam Protection detection level is set to {deployed}. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate."}
+        - {component: Apply to, recommended: All Messages, key: exo.asp.apply, check: {contains: [All]}, choices: [All Messages, Incoming messages], no_gap_if: exo.apply_multi,
+           gap: "Advanced Spam Protection is currently applied only to incoming messages. It is recommended to enable it for all messages to provide consistent spam detection across incoming, outgoing, and internal email traffic."}
+        - {component: Detection Level, recommended: Medium, key: exo.asp.level, check: {equals: Medium}, choices: [Low, Medium, High],
+           gap: {low: The Advanced Spam Protection detection level is set to Low. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate., high: "The Advanced Spam Protection detection level is set to High. It is recommended to configure it to Medium for optimal performance, as this provides balanced spam detection and reduces false positives."}}
         - {component: Suspicious Senders, recommended: Enable, key: exo.asp.susp_sender, check: enabled,
-           gap: "In Advanced Spam Protection, Suspicious Senders module is disabled. It is recommended to configure by enabling all the checkboxes to check for external senders with suspicious attributes."}
+           gap: "In Advanced Spam Protection, Suspicious Senders module is not configured. It is recommended to configure by enabling all the checkboxes to check for external senders with suspicious attributes."}
         - {component: Other Unusual Signals, recommended: Enable, key: exo.asp.other_signals, check: enabled,
            gap: "In Advanced Spam Protection, Other Unusual Signals is disabled, and it is recommended to enable the same to determine whether a sender meets the criteria of any unusual signals in the message based on the information collected by TrendAI."}
+        - {component: Sender inactive for 30 days, recommended: Enable, key: exo.asp.inactive_sender, check: enabled, show: false,
+           gap: In unusual signal detection The sender has not sent any email in the past 30 days detection is disabled. Recommended to enable it to detect unusual or infrequent senders that may indicate suspicious activity.}
         - {component: Display Name Spoofing Detection, recommended: Enable, key: exo.asp.dns, check: enabled,
-           gap: "In Advanced Spam Protection, Display Name Spoofing Detection is disabled, recommended to enable it to detect external senders using a look-alike display name."}
+           gap: "Display Name Spoofing Detection in the Advanced Spam Protection is disabled, and it is recommended to enable the same to check display name for email impersonation attacks."}
         - {component: Retro Scan & Auto Remediate, recommended: Enable, key: exo.asp.retro, check: enabled,
            gap: "Retro Scan & Auto Remediate in the Advanced Spam Protection is disabled, and it is recommended to enable the same to detect previously unidentified or unknown threats by analyzing accumulated email metadata with updated patterns and machine learning."}
         - {component: Graymail Detection, recommended: Enable, key: exo.asp.graymail, check: enabled,
            gap: "In Advanced Spam Protection, Graymail Detection is disabled, recommended to enable it."}
         - {component: Writing Style Analysis for BEC, recommended: Enable, key: exo.asp.bec, check: enabled,
-           gap: "In Advanced Spam Protection, Writing Style Analysis for BEC is disabled, recommended to enable it for high profile users."}
-        - {component: Action, recommended: "Spam : Move to Junk Email folder\nMalicious content : Quarantine\nGraymail: Move to Junk Email folder\nScam: Quarantine\nBEC: Quarantine\nPhishing: Quarantine\nRansomware: Quarantine\nBlocked sender/header : Quarantine\nUnusual signal: Tag Subject/ Add Disclaimer",
-           key: exo.asp.act_unusual, display_key: exo.asp.actions, check: {not_in: [Pass]},
-           gap: "Unusual Signal action in Advanced Spam Protection is configured as Pass. It is recommended to configure action as Tag Subject/Add Disclaimer to help users identify messages with potentially suspicious characteristics."}
+           gap: "Writing Style Analysis for BEC option for the Advanced Spam Protection is disabled, it is recommended to enable it to detect and take actions on the Business Email Compromise (BEC) attacks by identifying unusual writing patterns in the email messages."}
+        - {component: Action, recommended: "Spam : Move to Junk Email folder\nMalicious content : Quarantine\nGraymail: Move to Junk Email folder\nScam: Quarantine\nBEC: Quarantine\nPhishing: Quarantine\nRansomware: Quarantine\nBlocked sender/header : Quarantine\nUnusual signal: Tag Subject/ Add Disclaimer", key: exo.asp.actions, check: {not_contains: ["Graymail: Pass", "Graymail : Pass", "Unusual signal: Pass", "Unusual signal : Pass"]}, actions: ex_asp, gap_from: exo.asp.pass_ok}
+        - {component: Graymail / Unusual signal action, recommended: Not Pass, key: exo.asp.pass_ok, check: enabled, show: false, ask: false,
+           gap: {graymail & unusual signal: Graymail and Unusual Signal actions in Advanced Spam Protection are configured as Pass. It is recommended to configure Graymail action as Move to Junk Email folder and Unusual Signal action as Tag Subject/Add Disclaimer to help users identify unwanted emails and messages with potentially suspicious characteristics., unusual signal: Unusual Signal action in Advanced Spam Protection is configured as Pass. It is recommended to configure action as Tag Subject/Add Disclaimer to help users identify messages with potentially suspicious characteristics., graymail: Graymail action in Advanced Spam Protection is configured as Pass. It is recommended to configure Graymail action as Move to Junk Email folder to help users identify unwanted emails.}}
     - heading: Malware Scanning
       only: [exo]
       rows:
-        - {component: Apply to, recommended: All Messages, key: exo.ms.apply, check: {equals: All},
+        - {component: Apply to, recommended: All Messages, key: exo.ms.apply, check: {contains: [All]}, choices: [All Messages, Incoming messages], no_gap_if: exo.apply_multi,
            gap: "Malware Scanning is applied only to {deployed_lower}. It is recommended to apply it to all messages."}
-        - {component: Files to scan, recommended: Scan All Files, key: exo.ms.files, check: {contains: all}}
+        - {component: Files to scan, recommended: Scan All Files, key: exo.ms.files, check: {contains: all}, choices: [Scan all files, Scan selected file types],
+           gap: "In Malware Scanning, the \"Files to Scan\" setting is currently configured to scan only selected file types. It is recommended to change this setting to scan all file types to enhance and ensure comprehensive coverage against potential threats in all files."}
         - {component: Predictive Machine Learning, recommended: Enable, key: exo.ms.pml, check: enabled,
-           gap: "In Malware Scanning, Predictive Machine Learning is disabled, recommended to enable it."}
+           gap: In malware Scanning Predictive Machine Learning is disabled recommended to enable it to strengthen malware scanning by proactively identifying emerging and unknown threats through advanced machine learning analysis.}
         - {component: Scan message body, recommended: Enable, key: exo.ms.body, check: enabled,
-           gap: "In Malware Scanning, Scan message body is disabled, recommended to enable it."}
+           gap: "In Malware Scanning, Scan Message Body is disabled. It is recommended to enable it to scan the message body for potential threats and improve overall malware detection."}
         - {component: IntelliTrap, recommended: Enable, key: exo.ms.intellitrap, check: enabled,
-           gap: "In Malware Scanning, IntelliTrap is disabled, recommended to enable it."}
-        - {component: Collect Suspicious file, recommended: Enable, key: exo.ms.collect, check: enabled}
+           gap: "In Malware Scanning, IntelliTrap is disabled. It is recommended to enable IntelliTrap to improve detection of compressed executable files that may be used to bypass security controls and deliver malware."}
+        - {component: Collect Suspicious file, recommended: Enable, key: exo.ms.collect, check: enabled,
+           gap: In Malware Scanning Allow Trend Micro to collect suspicious file information to improve its detection capabilities is currently disabled. It is recommended to enable this setting to enhance malware detection accuracy and improve protection against emerging threats.}
         - {component: Detect Active Content in MS Office files, recommended: Enable, key: exo.ms.ac_office, check: enabled,
            gap: "In Malware Scanning, ‘Detect active content in Microsoft Office files’ is disabled, recommended to enable it which detects active content such as macros in attached Microsoft office files comes in email."}
         - {component: Detect Active Content in other files, recommended: Enabled, key: exo.ms.ac_other, check: enabled,
            gap: "In Malware Scanning, ‘Detect active content in other file format’ is disabled, recommended to enable it which detects active content in other attached files in email."}
-        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: exo.ms.actions, check: {contains: [Quarantine, Delete]}}
+        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: exo.ms.actions, check: {contains: [Quarantine, Delete, recommended action]}, actions: email_ms}
         - {component: Unscannable / oversize files, recommended: Quarantine, key: exo.ms.unscannable_ok, check: enabled, show: false,
            gap: "In Malware Scanning action for Unscannable compressed files and Size of the mail attachment exceeds 150 MB are currently configured as Pass. It is recommended to configure it as Quarantine to prevent any threat from reaching users."}
     - heading: File Blocking
@@ -125,40 +153,43 @@ policy:
       rows:
         - {component: File Blocking, recommended: Enable, key: exo.fb, check: enabled,
            gap: "File Blocking is currently disabled, and it is recommended to enable the module to prevent potentially harmful files from entering your environments."}
-        - {component: Apply to, recommended: All Messages, key: exo.fb.apply, check: info}
+        - {component: Apply to, recommended: All Messages, key: exo.fb.apply, check: {contains: [All]}, choices: [All Messages, Incoming messages], no_gap_if: exo.apply_multi,
+           gap: File blocking is currently applied only to incoming messages. It is recommended to enable it for all messages to prevent the spread of malicious files in both incoming and outgoing emails.}
         - {component: Type of File Blocking, recommended: Block Specific Files (As per Client Requirement), key: exo.fb.type, check: info}
-        - {component: Action, recommended: Quarantine or Replace with text/file, key: exo.fb.action, check: info}
+        - {component: Action, recommended: Quarantine or Replace with text/file, key: exo.fb.action, check: info, choices: [Quarantine, Delete, Replace with text/file, Pass]}
     - heading: Web Reputation
       only: [exo]
       rows:
         - {component: Web Reputation, recommended: Enable, key: exo.wrs, check: enabled, fail: critical,
-           gap: "Web Reputation is disabled, recommended to enable it to detect malicious and phishing URLs."}
-        - {component: Apply to, recommended: All Messages, key: exo.wrs.apply, check: {equals: All}}
-        - {component: Security Level, recommended: Medium, key: exo.wrs.level, check: {in: [Medium, High]}, pass: info}
+           gap: "Web reputation is disabled, recommend to enable it. This enhances email threat detection by analyzing suspicious URLs in real time, helping to block access to phishing and malicious websites. It also uses AI-based computer vision to identify fake login pages, preventing credential theft and improving overall email security posture."}
+        - {component: Apply to, recommended: All Messages, key: exo.wrs.apply, check: {contains: [All]}, choices: [All Messages, Incoming messages], no_gap_if: exo.apply_multi,
+           gap: Web Reputation is currently configured only for incoming messages. It is recommended to apply it to all messages to ensure malicious or suspicious URLs are detected regardless of email direction.}
+        - {component: Security Level, recommended: Medium, key: exo.wrs.level, check: {in: [Medium, High]}, pass: info, choices: [Low, Medium, High],
+           gap: {low: "Web Reputation is set to Low. It is recommended to set it to Medium to block both dangerous and highly suspicious sites, improving overall protection."}}
         - {component: Scan message Attachments, recommended: Enable, key: exo.wrs.attach, check: enabled,
-           gap: "In Web Reputation, scanning of message attachments is disabled, recommended to enable it to find suspicious URLs and QR codes in attachments."}
+           gap: "Web Reputation Message Attachments scanning is currently disabled. It is recommended to enable this feature to inspect attachment content, including QR codes, for suspicious or malicious URLs."}
         - {component: Dynamic URL scanning, recommended: Enable, key: exo.wrs.dynamic, check: enabled,
-           gap: "In Web Reputation, Dynamic URL scanning is disabled, recommended to enable it to analyze URLs in real time."}
+           gap: "In web reputation Dynamic URL Scanning is disabled. It is recommended to enable it to scan suspicious URLs in real time and detect malicious websites that may not yet be identified, helping protect users from zero-day phishing attacks."}
         - {component: Computer Vision, recommended: Enable, key: exo.wrs.cv, check: enabled,
-           gap: "In Web Reputation, Computer Vision is disabled, recommended to enable it to detect phishing websites."}
+           gap: In web reputation Computer Vision is disabled. It is recommended to enable it to use AI-based image analysis for improved phishing detection and enhanced email protection.}
         - {component: Retro Scan & Auto Remediate, recommended: Enable, key: exo.wrs.retro, check: enabled,
            gap: "Retro Scan & Auto Remediate in Web Reputation is disabled; recommended to enable it to retroactively scan historical URLs using updated web reputation patterns and automatically remediate emails containing newly identified malicious or suspicious URLs."}
         - {component: Time of click Protection, recommended: Enable, key: exo.wrs.toc, check: enabled,
            gap: "In Web Reputation, Time of Click is disabled, it is recommended to enable the same as this feature allows taking actions based on the risk level to protect Exchange Online users against potential risks when users click URLs."}
         - {component: Exception, recommended: Review, key: exo.wrs.exception, check: disabled, pass: info, fail: info,
            gap: "There is Exception configured in Web Reputation. It is recommended to review these exceptions and remove any that are no longer necessary."}
-        - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: exo.wrs.actions,
-           check: {contains: [Quarantine, Delete]}, no_gap_if: exo.monitor_only, gap: "In Web Reputation, the action is not configured as Quarantine. Recommended to configure the action as Quarantine to prevent emails containing malicious or suspicious URLs from reaching users' inboxes."}
+        - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: exo.wrs.actions, check: {contains: [Quarantine, Delete]}, actions: ex_wrs, no_gap_if: exo.monitor_only,
+           gap: The Web Reputation action for risky URLs is currently configured as Pass. It is recommended to configure it as Quarantine to prevent emails containing malicious or suspicious URLs from reaching users.}
     - heading: Virtual Analyzer
       only: [exo]
       rows:
         - {component: Virtual Analyzer, recommended: Enable, key: exo.va, check: enabled,
            gap: "Virtual Analyzer is disabled, recommended to enable it to analyze suspicious files and URLs in a sandbox."}
         - {component: Monitor Mode, recommended: Disable, key: exo.va.monitor, check: disabled,
-           gap: "Virtual Analyzer is in monitor mode, recommended to disable monitor mode so the configured actions are taken."}
-        - {component: Apply to, recommended: All Messages, key: exo.va.apply, check: {equals: All}, fail: info}
-        - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject",
-           key: exo.va.actions, check: info}
+           gap: "Virtual Analyzer is enabled in Monitor Mode, and we recommend disabling it since in Monitor mode Suspicious objects will only be recorded in logs, messages and files will be delivered to end users, and no actions configured will apply."}
+        - {component: Apply to, recommended: All Messages, key: exo.va.apply, check: {contains: [All]}, choices: [All Messages, Incoming messages], no_gap_if: exo.apply_multi,
+           gap: "Virtual Analyzer is currently configured only for incoming messages. It is recommended to configure it for all messages to ensure analysis of outgoing and internal messages as well, enhancing overall email security."}
+        - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: exo.va.actions, check: info, actions: ex_va}
         - {component: Low Risk / Unrated action, recommended: Tag Subject, key: exo.va.pass_ok, check: enabled, show: false, ask: false,
            gap: "Virtual Analyzer action for {deployed} is set to Pass. Recommended to configure it as Tag Subject so users are aware of potential risks in emails."}
     - heading: Correlated Intelligence
@@ -171,92 +202,97 @@ policy:
     - heading: General
       only: [spo, odb, teams, tchat, gdr]
       rows:
-        - {component: Mode, recommended: Enforced, key: "{p}.monitor_only", check: disabled, show: false, gap_rank: 1,
+        - {component: Mode, recommended: Enforced, key: "{p}.monitor_only", check: disabled, show: false, gap_rank: 1, choices: [Enforced, Monitor only], choice_values: {Enforced: false, Monitor only: true},
            gap: "The policy is configured in Monitor Only mode, allowing all actions to pass without enforcement. It is recommended to configure the policy without Monitor Only mode to enforce the configured security actions and ensure malicious files and content are blocked or quarantined as per the policy settings."}
-        - {component: Target, recommended: Target group, key: "{p}.target", check: {contains: [All]},
-           gap: "The policy is currently applied to {deployed} only. Recommended to configure the policy for all users to ensure consistent protection across the organization."}
+        - {component: Policy, recommended: Enabled, key: "{p}.policy_on", check: enabled, fail: critical, show: false, only: [teams],
+           gap: Microsoft Teams Policy is disabled. It is recommended to enable it to provide comprehensive protection for content shared through Microsoft Teams.}
+        - {component: Policy, recommended: Enabled, key: "{p}.policy_on", check: enabled, fail: critical, show: false, only: [odb],
+           gap: "OneDrive Policy is disabled. It is recommended to enable it to monitor and control files shared through OneDrive, helping identify potential security threats and prevent unauthorized or malicious content from being shared with or accessed by users."}
+        - {component: Target, recommended: Target group, key: "{p}.target", check: {contains: [All]}, choices: {spo: [All sites, Selected sites], teams: [All teams, Selected teams], "_": [All users, Selected users]},
+           gap: {selected sites: "In SharePoint Policy, the target is configured as Selected Sites. It is recommended to configure it for All Sites to ensure security policies are applied across all SharePoint sites and provide consistent protection.", "_": "The policy is currently applied to {deployed} only. Recommended to configure the policy for all users to ensure consistent protection across the organization."}}
     - heading: Malware Scanning
       only: [spo, odb, teams, tchat, gdr]
       rows:
-        - {component: Files to scan, recommended: Scan All Files, key: "{p}.ms.files", check: {contains: all}}
+        - {component: Files to scan, recommended: Scan All Files, key: "{p}.ms.files", check: {contains: all}, choices: [Scan all files, Scan selected file types],
+           gap: "In Malware Scanning, the \"Files to Scan\" setting is currently configured to scan only selected file types. It is recommended to change this setting to scan all file types to enhance and ensure comprehensive coverage against potential threats in all files."}
         - {component: Predictive Machine Learning, recommended: Enable, key: "{p}.ms.pml", check: enabled,
-           gap: "In Malware Scanning, Predictive Machine Learning is disabled, recommended to enable it."}
+           gap: In malware Scanning Predictive Machine Learning is disabled recommended to enable it to strengthen malware scanning by proactively identifying emerging and unknown threats through advanced machine learning analysis.}
         - {component: IntelliTrap, recommended: Enable, key: "{p}.ms.intellitrap", check: enabled,
-           gap: "In Malware Scanning, IntelliTrap is disabled, recommended to enable it."}
-        - {component: Collect Suspicious file, recommended: Enable, key: "{p}.ms.collect", check: enabled}
-        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.action_state",
-           check: {not_in: [Pass]}}
+           gap: "In Malware Scanning, IntelliTrap is disabled. It is recommended to enable IntelliTrap to improve detection of compressed executable files that may be used to bypass security controls and deliver malware."}
+        - {component: Collect Suspicious file, recommended: Enable, key: "{p}.ms.collect", check: enabled,
+           gap: In Malware Scanning Allow Trend Micro to collect suspicious file information to improve its detection capabilities is currently disabled. It is recommended to enable this setting to enhance malware detection accuracy and improve protection against emerging threats.}
+        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.action_state", check: {not_in: [Pass]}, choices: [Quarantine, Block, Pass], no_gap_if: "{p}.monitor_only",
+           gap: "In Malware scanning action is currently configured as Pass. It is recommended to configure it as Quarantine for SharePoint, OneDrive, and Microsoft Teams files, and Block for Microsoft Teams chat messages to prevent malicious content from reaching users."}
     - heading: File Blocking
       only: [spo, odb, teams, tchat, gdr]
       rows:
         - {component: File Blocking, recommended: Enable, key: "{p}.fb", check: enabled,
            gap: "File Blocking is disabled. It is recommended to enable it to block potentially malicious or unwanted file types, helping prevent harmful files from being shared with or accessed by users."}
         - {component: Type of File Blocking, recommended: Block Specific Files (As per Client Requirement), key: "{p}.fb.type", check: info}
-        - {component: Action, recommended: Quarantine or Replace with text/file, key: "{p}.fb.action", check: info}
+        - {component: Action, recommended: Quarantine or Replace with text/file, key: "{p}.fb.action", check: {not_in: [Pass]}, choices: [Quarantine, Pass], no_gap_if: "{p}.monitor_only",
+           gap: In File Blocking action is configured as Pass. It is recommended to configure it as Quarantine to isolate files with blocked file types and prevent potentially harmful files from being accessed by users.}
     - heading: Web Reputation
       only: [spo, odb, teams, tchat, gdr]
       rows:
         - {component: Web Reputation, recommended: Enable, key: "{p}.wrs", check: enabled, fail: critical,
            gap: "Web Reputation is disabled, recommended to enable it to detect malicious and phishing URLs in files."}
-        - {component: Security Level, recommended: Medium, key: "{p}.wrs.level", check: {in: [Medium, High]}}
+        - {component: Security Level, recommended: Medium, key: "{p}.wrs.level", check: {in: [Medium, High]}, choices: [Low, Medium, High],
+           gap: {low: "Web Reputation is set to Low. It is recommended to set it to Medium to block both dangerous and highly suspicious sites, improving overall protection."}}
         - {component: Dynamic URL scanning, recommended: Enable, key: "{p}.wrs.dynamic", check: enabled, only: [tchat],
-           gap: "In Web Reputation, Dynamic URL scanning is disabled, recommended to enable it to analyze URLs in real time."}
+           gap: "In web reputation Dynamic URL Scanning is disabled. It is recommended to enable it to scan suspicious URLs in real time and detect malicious websites that may not yet be identified, helping protect users from zero-day phishing attacks."}
         - {component: Exception, recommended: Review, key: "{p}.wrs.exception", check: info}
-        - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: "{p}.wrs.action_state",
-           check: {not_in: [Pass]}}
+        - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: "{p}.wrs.action_state", check: {not_in: [Pass]}, choices: [Quarantine, Block, Pass]}
     - heading: Virtual Analyzer
       only: [spo, odb, teams, tchat, gdr]
       rows:
         - {component: Virtual Analyzer, recommended: Enable, key: "{p}.va", check: enabled,
            gap: "Virtual Analyzer is disabled, recommended to enable it to analyze suspicious files in a sandbox."}
-        - {component: Monitor Mode, recommended: Disable, key: "{p}.va.monitor", check: disabled}
-        - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject",
-           key: "{p}.va.action_state", check: {not_in: [Pass]}}
+        - {component: Monitor Mode, recommended: Disable, key: "{p}.va.monitor", check: disabled,
+           gap: "Virtual Analyzer is enabled in Monitor Mode, and we recommend disabling it since in Monitor mode Suspicious objects will only be recorded in logs, messages and files will be delivered to end users, and no actions configured will apply."}
+        - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: "{p}.va.action_state", check: {not_in: [Pass]}, choices: [Quarantine, Block, Pass]}
 
     # ===================== Gmail / Gmail inline (gm, gmi, gmo) =====================
     - heading: General
       only: [gm, gmi, gmo]
       rows:
-        - {component: Target, recommended: Target group, key: '{p}.target', check: {contains: [All]}, gap: "The policy is currently applied to {deployed} only. Recommended to configure the policy for all users to ensure consistent protection across the organization.", only: [gm, gmi, gmo]}
+        - {component: Target, recommended: Target group, key: "{p}.target", check: {contains: [All]}, choices: [All users, Selected users], only: [gm, gmi, gmo],
+           gap: "The policy is currently applied to {deployed} only. Recommended to configure the policy for all users to ensure consistent protection across the organization."}
         - {component: Do not scan the Junk Email folder, recommended: Disable, key: '{p}.skip_junk', check: disabled, gap: 'Do not scan the Junk Email folder is enabled, recommended to disable it so messages in the Junk Email folder are also scanned.', only: [gm]}
     - heading: Advanced Spam Protection
       only: [gm, gmi, gmo]
       rows:
-        - {component: Advanced Spam Protection, recommended: Enable, key: '{p}.asp', check: enabled, fail: critical, gap: 'Advanced Spam Protection is disabled, recommended to enable it to detect spam, phishing, BEC and scam messages.', only: [gm, gmi, gmo]}
+        - {component: Advanced Spam Protection, recommended: Enable, key: "{p}.asp", check: enabled, fail: critical, only: [gm, gmi, gmo],
+           gap: "Advanced Spam Protection is disabled. It is recommended to enable it to strengthen protection against graymail, scam, Business Email Compromise (BEC), ransomware, advanced phishing, and other unwanted or high-profile email threats."}
         - {component: Collect Suspicious email, recommended: Enable, key: '{p}.asp.collect', check: enabled, only: [gm, gmi, gmo]}
-        - {component: Apply to, recommended: All Messages, key: '{p}.asp.apply', check: {equals: All}, fail: good, only: [gm]}
-        - {component: Detection Level, recommended: Medium, key: '{p}.asp.level', check: {in: [Medium, High]}, gap: "The Advanced Spam Protection detection level is set to {deployed}. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate.", only: [gm, gmi, gmo]}
-        - {component: Display Name Spoofing Detection, recommended: Enable, key: '{p}.asp.dns', check: enabled, gap: 'In Advanced Spam Protection, Display Name Spoofing Detection is disabled, recommended to enable it to detect external senders using a look-alike display name.', only: [gm, gmi]}
+        - {component: Apply to, recommended: All Messages, key: "{p}.asp.apply", check: {contains: [All]}, choices: [All Messages, Incoming messages], only: [gm],
+           gap: "Advanced Spam Protection is currently applied only to incoming messages. It is recommended to enable it for all messages to provide consistent spam detection across incoming, outgoing, and internal email traffic."}
+        - {component: Detection Level, recommended: Medium, key: "{p}.asp.level", check: {equals: Medium}, choices: [Low, Medium, High], only: [gm, gmi, gmo],
+           gap: {low: The Advanced Spam Protection detection level is set to Low. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate., high: "The Advanced Spam Protection detection level is set to High. It is recommended to configure it to Medium for optimal performance, as this provides balanced spam detection and reduces false positives."}}
+        - {component: Display Name Spoofing Detection, recommended: Enable, key: "{p}.asp.dns", check: enabled, only: [gm, gmi],
+           gap: "Display Name Spoofing Detection in the Advanced Spam Protection is disabled, and it is recommended to enable the same to check display name for email impersonation attacks."}
         - {component: Retro Scan & Auto Remediate, recommended: Enable, key: '{p}.asp.retro', check: enabled, gap: "Retro Scan & Auto Remediate in the Advanced Spam Protection is disabled, and it is recommended to enable the same to detect previously unidentified or unknown threats by analyzing accumulated email metadata with updated patterns and machine learning.", only: [gm]}
         - {component: Graymail Detection, recommended: Enable, key: '{p}.asp.graymail', check: enabled, gap: 'In Advanced Spam Protection, Graymail Detection is disabled, recommended to enable it.', only: [gm, gmi]}
-        - {component: Writing Style Analysis for BEC, recommended: Enable, key: '{p}.asp.bec', check: enabled, gap: 'In Advanced Spam Protection, Writing Style Analysis for BEC is disabled, recommended to enable it for high profile users.', only: [gm, gmi]}
-        - {component: Action, recommended: 'Spam : Move to Spam
-
-    Malicious content : Quarantine
-
-    Graymail: Move to Spam
-
-    Scam: Quarantine
-
-    BEC: Quarantine
-
-    Phishing: Quarantine
-
-    Ransomware: Quarantine
-
-    Blocked sender/header : Quarantine', key: '{p}.asp.actions', check: {not_contains: ['Spam : Pass', 'Spam: Pass']}, gap: "In Advanced Spam Protection, the action for Spam is configured as Pass. Recommended to configure the action as Move to Spam or Quarantine to prevent spam emails from reaching users' inboxes.", only: [gm, gmi]}
-        - {component: Action, recommended: "Spam : Move to Spam\nMalicious content : Quarantine\nScam: Quarantine\nPhishing: Quarantine\nRansomware: Quarantine\nBlocked sender/header : Quarantine",
-           key: '{p}.asp.actions', check: info, only: [gmo]}
+        - {component: Writing Style Analysis for BEC, recommended: Enable, key: "{p}.asp.bec", check: enabled, only: [gm, gmi],
+           gap: "Writing Style Analysis for BEC option for the Advanced Spam Protection is disabled, it is recommended to enable it to detect and take actions on the Business Email Compromise (BEC) attacks by identifying unusual writing patterns in the email messages."}
+        - {component: Action, recommended: "Spam : Move to Spam\nMalicious content : Quarantine\nGraymail: Move to Spam\nScam: Quarantine\nBEC: Quarantine\nPhishing: Quarantine\nRansomware: Quarantine\nBlocked sender/header : Quarantine", key: "{p}.asp.actions", check: {not_contains: ["Spam : Pass", "Spam: Pass"]}, actions: gm_asp, only: [gm, gmi],
+           gap: "In Advanced Spam Protection, the action for Spam is configured as Pass. Recommended to configure the action as Move to Spam or Quarantine to prevent spam emails from reaching users' inboxes."}
+        - {component: Action, recommended: "Spam : Move to Spam\nMalicious content : Quarantine\nScam: Quarantine\nPhishing: Quarantine\nRansomware: Quarantine\nBlocked sender/header : Quarantine", key: "{p}.asp.actions", check: info, actions: gmo_asp, only: [gmo]}
     - heading: Malware Scanning
       only: [gm, gmi, gmo]
       rows:
-        - {component: Apply to, recommended: All Messages, key: '{p}.ms.apply', check: {equals: All}, gap: 'Malware Scanning is applied only to {deployed_lower}. It is recommended to apply it to all messages.', only: [gm]}
-        - {component: Files to scan, recommended: Scan All Files, key: '{p}.ms.files', check: {contains: all}, only: [gm, gmi, gmo]}
-        - {component: Predictive Machine Learning, recommended: Enable, key: '{p}.ms.pml', check: enabled, gap: 'In Malware Scanning, Predictive Machine Learning is disabled, recommended to enable it.', only: [gm, gmi, gmo]}
-        - {component: Scan message body, recommended: Enable, key: '{p}.ms.body', check: enabled, gap: 'In Malware Scanning, Scan message body is disabled, recommended to enable it.', only: [gm, gmi, gmo]}
-        - {component: IntelliTrap, recommended: Enable, key: '{p}.ms.intellitrap', check: enabled, gap: 'In Malware Scanning, IntelliTrap is disabled, recommended to enable it.', only: [gm, gmi, gmo]}
-        - {component: Collect Suspicious file, recommended: Enable, key: '{p}.ms.collect', check: enabled, only: [gm, gmi, gmo]}
-        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: '{p}.ms.actions', check: {contains: [Quarantine, Delete]}, only: [gm, gmi, gmo]}
+        - {component: Apply to, recommended: All Messages, key: "{p}.ms.apply", check: {contains: [All]}, choices: [All Messages, Incoming messages], only: [gm],
+           gap: "Malware Scanning is applied only to {deployed_lower}. It is recommended to apply it to all messages."}
+        - {component: Files to scan, recommended: Scan All Files, key: "{p}.ms.files", check: {contains: all}, choices: [Scan all files, Scan selected file types], only: [gm, gmi, gmo],
+           gap: "In Malware Scanning, the \"Files to Scan\" setting is currently configured to scan only selected file types. It is recommended to change this setting to scan all file types to enhance and ensure comprehensive coverage against potential threats in all files."}
+        - {component: Predictive Machine Learning, recommended: Enable, key: "{p}.ms.pml", check: enabled, only: [gm, gmi, gmo],
+           gap: In malware Scanning Predictive Machine Learning is disabled recommended to enable it to strengthen malware scanning by proactively identifying emerging and unknown threats through advanced machine learning analysis.}
+        - {component: Scan message body, recommended: Enable, key: "{p}.ms.body", check: enabled, only: [gm, gmi, gmo],
+           gap: "In Malware Scanning, Scan Message Body is disabled. It is recommended to enable it to scan the message body for potential threats and improve overall malware detection."}
+        - {component: IntelliTrap, recommended: Enable, key: "{p}.ms.intellitrap", check: enabled, only: [gm, gmi, gmo],
+           gap: "In Malware Scanning, IntelliTrap is disabled. It is recommended to enable IntelliTrap to improve detection of compressed executable files that may be used to bypass security controls and deliver malware."}
+        - {component: Collect Suspicious file, recommended: Enable, key: "{p}.ms.collect", check: enabled, only: [gm, gmi, gmo],
+           gap: In Malware Scanning Allow Trend Micro to collect suspicious file information to improve its detection capabilities is currently disabled. It is recommended to enable this setting to enhance malware detection accuracy and improve protection against emerging threats.}
+        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.actions", check: {contains: [Quarantine, Delete, recommended action]}, actions: email_ms, only: [gm, gmi, gmo]}
         - {component: Unscannable / oversize files, recommended: Quarantine, key: '{p}.ms.unscannable_ok', check: enabled, show: false, gap: "In Malware Scanning action for Unscannable compressed files and Size of the mail attachment exceeds 150 MB are currently configured as Pass. It is recommended to configure it as Quarantine to prevent any threat from reaching users.", only: [gm, gmi, gmo]}
         - {component: Actions set to Pass, recommended: Quarantine, key: '{p}.ms.pass_ok', check: enabled, show: false, ask: false, only: [gmo],
            gap: "In Malware Scanning, some detection actions are configured as Pass ({deployed}). It is recommended to configure them as Quarantine, as per organizational requirements, to prevent emails containing malicious content from being sent to external recipients."}
@@ -264,36 +300,38 @@ policy:
       only: [gm, gmi, gmo]
       rows:
         - {component: File Blocking, recommended: Enable, key: '{p}.fb', check: enabled, gap: 'File Blocking is currently disabled, and it is recommended to enable the module to prevent potentially harmful files from entering your environments.', only: [gm, gmi, gmo]}
-        - {component: Apply to, recommended: All Messages, key: '{p}.fb.apply', check: info, only: [gm]}
+        - {component: Apply to, recommended: All Messages, key: "{p}.fb.apply", check: {contains: [All]}, choices: [All Messages, Incoming messages], only: [gm],
+           gap: File blocking is currently applied only to incoming messages. It is recommended to enable it for all messages to prevent the spread of malicious files in both incoming and outgoing emails.}
         - {component: Type of File Blocking, recommended: Block Specific Files (As per Client Requirement), key: '{p}.fb.type', check: info, only: [gm, gmi, gmo]}
-        - {component: Action, recommended: Quarantine or Replace with text/file, key: '{p}.fb.action', check: info, only: [gm, gmi, gmo]}
+        - {component: Action, recommended: Quarantine or Replace with text/file, key: "{p}.fb.action", check: info, choices: [Quarantine, Delete, Replace with text/file, Pass], only: [gm, gmi, gmo]}
     - heading: Web Reputation
       only: [gm, gmi, gmo]
       rows:
-        - {component: Web Reputation, recommended: Enable, key: '{p}.wrs', check: enabled, fail: critical, gap: 'Web Reputation is disabled, recommended to enable it to detect malicious and phishing URLs.', only: [gm, gmi, gmo]}
-        - {component: Apply to, recommended: All Messages, key: '{p}.wrs.apply', check: {equals: All}, only: [gm]}
-        - {component: Security Level, recommended: Medium, key: '{p}.wrs.level', check: {in: [Medium, High]}, pass: info, only: [gm, gmi, gmo]}
-        - {component: Scan message Attachments, recommended: Enable, key: '{p}.wrs.attach', check: enabled, gap: 'In Web Reputation, scanning of message attachments is disabled, recommended to enable it to find suspicious URLs and QR codes in attachments.', only: [gm, gmi, gmo]}
-        - {component: Dynamic URL scanning, recommended: Enable, key: '{p}.wrs.dynamic', check: enabled, gap: 'In Web Reputation, Dynamic URL scanning is disabled, recommended to enable it to analyze URLs in real time.', only: [gm, gmi, gmo]}
-        - {component: Computer Vision, recommended: Enable, key: '{p}.wrs.cv', check: enabled, gap: 'In Web Reputation, Computer Vision is disabled, recommended to enable it to detect phishing websites.', only: [gm, gmi, gmo]}
+        - {component: Web Reputation, recommended: Enable, key: "{p}.wrs", check: enabled, fail: critical, only: [gm, gmi, gmo],
+           gap: "Web reputation is disabled, recommend to enable it. This enhances email threat detection by analyzing suspicious URLs in real time, helping to block access to phishing and malicious websites. It also uses AI-based computer vision to identify fake login pages, preventing credential theft and improving overall email security posture."}
+        - {component: Apply to, recommended: All Messages, key: "{p}.wrs.apply", check: {contains: [All]}, choices: [All Messages, Incoming messages], only: [gm],
+           gap: Web Reputation is currently configured only for incoming messages. It is recommended to apply it to all messages to ensure malicious or suspicious URLs are detected regardless of email direction.}
+        - {component: Security Level, recommended: Medium, key: "{p}.wrs.level", check: {in: [Medium, High]}, pass: info, choices: [Low, Medium, High], only: [gm, gmi, gmo],
+           gap: {low: "Web Reputation is set to Low. It is recommended to set it to Medium to block both dangerous and highly suspicious sites, improving overall protection."}}
+        - {component: Scan message Attachments, recommended: Enable, key: "{p}.wrs.attach", check: enabled, only: [gm, gmi, gmo],
+           gap: "Web Reputation Message Attachments scanning is currently disabled. It is recommended to enable this feature to inspect attachment content, including QR codes, for suspicious or malicious URLs."}
+        - {component: Dynamic URL scanning, recommended: Enable, key: "{p}.wrs.dynamic", check: enabled, only: [gm, gmi, gmo],
+           gap: "In web reputation Dynamic URL Scanning is disabled. It is recommended to enable it to scan suspicious URLs in real time and detect malicious websites that may not yet be identified, helping protect users from zero-day phishing attacks."}
+        - {component: Computer Vision, recommended: Enable, key: "{p}.wrs.cv", check: enabled, only: [gm, gmi, gmo],
+           gap: In web reputation Computer Vision is disabled. It is recommended to enable it to use AI-based image analysis for improved phishing detection and enhanced email protection.}
         - {component: Retro Scan & Auto Remediate, recommended: Enable, key: '{p}.wrs.retro', check: enabled, gap: "Retro Scan & Auto Remediate in Web Reputation is disabled; recommended to enable it to retroactively scan historical URLs using updated web reputation patterns and automatically remediate emails containing newly identified malicious or suspicious URLs.", only: [gm]}
         - {component: Exception, recommended: Review, key: '{p}.wrs.exception', check: disabled, pass: info, fail: info, gap: There is Exception configured in Web Reputation. It is recommended to review these exceptions and remove any that are no longer necessary., only: [gm, gmi, gmo]}
-        - {component: Action, recommended: 'Risky URLs: Quarantine
-
-    Blocked URL List : Quarantine', key: '{p}.wrs.actions', check: {contains: [Quarantine, Delete]}, gap: "In Web Reputation, the action is not configured as Quarantine. Recommended to configure the action as Quarantine to prevent emails containing malicious or suspicious URLs from reaching users' inboxes.", only: [gm, gmi, gmo]}
+        - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: "{p}.wrs.actions", check: {contains: [Quarantine, Delete]}, actions: gm_wrs, only: [gm, gmi, gmo],
+           gap: The Web Reputation action for risky URLs is currently configured as Pass. It is recommended to configure it as Quarantine to prevent emails containing malicious or suspicious URLs from reaching users.}
     - heading: Virtual Analyzer
       only: [gm, gmi, gmo]
       rows:
         - {component: Virtual Analyzer, recommended: Enable, key: '{p}.va', check: enabled, gap: 'Virtual Analyzer is disabled, recommended to enable it to analyze suspicious files and URLs in a sandbox.', only: [gm, gmi, gmo]}
-        - {component: Monitor Mode, recommended: Disable, key: '{p}.va.monitor', check: disabled, gap: 'Virtual Analyzer is in monitor mode, recommended to disable monitor mode so the configured actions are taken.', only: [gm, gmi, gmo]}
-        - {component: Apply to, recommended: All Messages, key: '{p}.va.apply', check: {equals: All}, fail: info, only: [gm]}
-        - {component: Action, recommended: 'High Risk: Quarantine
-
-    Medium Risk: Quarantine
-
-    Low Risk: Tag Subject
-
-    Unrated: Tag Subject', key: '{p}.va.actions', check: info, only: [gm, gmi, gmo]}
+        - {component: Monitor Mode, recommended: Disable, key: "{p}.va.monitor", check: disabled, only: [gm, gmi, gmo],
+           gap: "Virtual Analyzer is enabled in Monitor Mode, and we recommend disabling it since in Monitor mode Suspicious objects will only be recorded in logs, messages and files will be delivered to end users, and no actions configured will apply."}
+        - {component: Apply to, recommended: All Messages, key: "{p}.va.apply", check: {contains: [All]}, choices: [All Messages, Incoming messages], only: [gm],
+           gap: "Virtual Analyzer is currently configured only for incoming messages. It is recommended to configure it for all messages to ensure analysis of outgoing and internal messages as well, enhancing overall email security."}
+        - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: "{p}.va.actions", check: info, actions: gm_va, only: [gm, gmi, gmo]}
         - {component: Low Risk / Unrated action, recommended: Tag Subject, key: '{p}.va.pass_ok', check: enabled, show: false, ask: false, only: [gm, gmi],
            gap: "Virtual Analyzer action for {deployed} is set to Pass. Recommended to configure it as Tag Subject so users are aware of potential risks in emails."}
     - heading: Correlated Intelligence
@@ -305,43 +343,46 @@ policy:
     - heading: General
       only: [exin, exout]
       rows:
-        - {component: Target, recommended: Target Domain, key: '{p}.target', check: {contains: [All]},
+        - {component: Target, recommended: Target Domain, key: "{p}.target", check: {contains: [All]}, choices: [All domains, Selected domains],
            gap: "The policy is currently applied to {deployed} only. Recommended to configure the policy for all domains to ensure consistent protection across the organization."}
     - heading: Advanced Spam Protection
       only: [exin, exout]
       rows:
-        - {component: Advanced Spam Protection, recommended: Enable, key: '{p}.asp', check: enabled, fail: critical, only: [exin],
-           gap: "Advanced Spam Protection is disabled, recommended to enable it to detect spam, phishing, BEC and scam messages."}
+        - {component: Advanced Spam Protection, recommended: Enable, key: "{p}.asp", check: enabled, fail: critical, only: [exin],
+           gap: "Advanced Spam Protection is disabled. It is recommended to enable it to strengthen protection against graymail, scam, Business Email Compromise (BEC), ransomware, advanced phishing, and other unwanted or high-profile email threats."}
         - {component: Advanced Spam Protection, recommended: Enable, key: '{p}.asp', check: enabled, fail: critical, only: [exout],
            gap: "Advanced Spam Protection is currently disabled; it is recommended to enable it to detect and prevent outbound spam and malicious email activity, reducing the risk of compromised accounts being used to send unwanted or harmful emails."}
         - {component: Collect Suspicious email, recommended: Enable, key: '{p}.asp.collect', check: enabled}
-        - {component: Detection Level, recommended: Medium, key: '{p}.asp.level', check: {in: [Medium, High]},
-           gap: "The Advanced Spam Protection detection level is set to {deployed}. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate."}
-        - {component: Display Name Spoofing Detection, recommended: Enable, key: '{p}.asp.dns', check: enabled, only: [exin],
-           gap: "In Advanced Spam Protection, Display Name Spoofing Detection is disabled, recommended to enable it to detect external senders using a look-alike display name."}
+        - {component: Detection Level, recommended: Medium, key: "{p}.asp.level", check: {equals: Medium}, choices: [Low, Medium, High],
+           gap: {low: The Advanced Spam Protection detection level is set to Low. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate., high: "The Advanced Spam Protection detection level is set to High. It is recommended to configure it to Medium for optimal performance, as this provides balanced spam detection and reduces false positives."}}
+        - {component: Display Name Spoofing Detection, recommended: Enable, key: "{p}.asp.dns", check: enabled, only: [exin],
+           gap: "Display Name Spoofing Detection in the Advanced Spam Protection is disabled, and it is recommended to enable the same to check display name for email impersonation attacks."}
         - {component: Graymail Detection, recommended: Enable, key: '{p}.asp.graymail', check: enabled, only: [exin],
            gap: "In Advanced Spam Protection, Graymail Detection is disabled, recommended to enable it."}
-        - {component: Writing Style Analysis for BEC, recommended: Enable, key: '{p}.asp.bec', check: enabled, only: [exin],
-           gap: "In Advanced Spam Protection, Writing Style Analysis for BEC is disabled, recommended to enable it for high profile users."}
-        - {component: Action, recommended: "Spam : Move to Junk Email folder\nMalicious content : Quarantine\nGraymail: Move to Junk Email folder\nScam: Quarantine\nBEC: Quarantine\nPhishing: Quarantine\nRansomware: Quarantine\nBlocked sender/header : Quarantine",
-           key: '{p}.asp.actions', check: {not_contains: ['Spam : Pass', 'Spam: Pass']}, only: [exin],
+        - {component: Writing Style Analysis for BEC, recommended: Enable, key: "{p}.asp.bec", check: enabled, only: [exin],
+           gap: "Writing Style Analysis for BEC option for the Advanced Spam Protection is disabled, it is recommended to enable it to detect and take actions on the Business Email Compromise (BEC) attacks by identifying unusual writing patterns in the email messages."}
+        - {component: Action, recommended: "Spam : Move to Junk Email folder\nMalicious content : Quarantine\nGraymail: Move to Junk Email folder\nScam: Quarantine\nBEC: Quarantine\nPhishing: Quarantine\nRansomware: Quarantine\nBlocked sender/header : Quarantine", key: "{p}.asp.actions", check: {not_contains: ["Spam : Pass", "Spam: Pass"]}, actions: exin_asp, only: [exin],
            gap: "In Advanced Spam Protection, the action for Spam is configured as Pass. Recommended to configure the action as Move to Junk Email folder or Quarantine to prevent spam emails from reaching users' inboxes."}
     - heading: Malware Scanning
       only: [exin, exout]
       rows:
-        - {component: Files to scan, recommended: Scan All Files, key: '{p}.ms.files', check: {contains: all}}
-        - {component: Predictive Machine Learning, recommended: Enable, key: '{p}.ms.pml', check: enabled,
-           gap: "In Malware Scanning, Predictive Machine Learning is disabled, recommended to enable it."}
-        - {component: Scan message body, recommended: Enable, key: '{p}.ms.body', check: enabled,
-           gap: "In Malware Scanning, Scan message body is disabled, recommended to enable it."}
-        - {component: IntelliTrap, recommended: Enable, key: '{p}.ms.intellitrap', check: enabled,
-           gap: "In Malware Scanning, IntelliTrap is disabled, recommended to enable it."}
-        - {component: Collect Suspicious file, recommended: Enable, key: '{p}.ms.collect', check: enabled}
-        - {component: Detect Active Content in MS Office files, recommended: Enable, key: '{p}.ms.ac_office', check: enabled,
+        - {component: Files to scan, recommended: Scan All Files, key: "{p}.ms.files", check: {contains: all}, choices: [Scan all files, Scan selected file types],
+           gap: "In Malware Scanning, the \"Files to Scan\" setting is currently configured to scan only selected file types. It is recommended to change this setting to scan all file types to enhance and ensure comprehensive coverage against potential threats in all files."}
+        - {component: Predictive Machine Learning, recommended: Enable, key: "{p}.ms.pml", check: enabled,
+           gap: In malware Scanning Predictive Machine Learning is disabled recommended to enable it to strengthen malware scanning by proactively identifying emerging and unknown threats through advanced machine learning analysis.}
+        - {component: Scan message body, recommended: Enable, key: "{p}.ms.body", check: enabled,
+           gap: "In Malware Scanning, Scan Message Body is disabled. It is recommended to enable it to scan the message body for potential threats and improve overall malware detection."}
+        - {component: IntelliTrap, recommended: Enable, key: "{p}.ms.intellitrap", check: enabled,
+           gap: "In Malware Scanning, IntelliTrap is disabled. It is recommended to enable IntelliTrap to improve detection of compressed executable files that may be used to bypass security controls and deliver malware."}
+        - {component: Collect Suspicious file, recommended: Enable, key: "{p}.ms.collect", check: enabled,
+           gap: In Malware Scanning Allow Trend Micro to collect suspicious file information to improve its detection capabilities is currently disabled. It is recommended to enable this setting to enhance malware detection accuracy and improve protection against emerging threats.}
+        - {component: Detect Active Content in MS Office files, recommended: Enable, key: "{p}.ms.ac_office", check: enabled, no_gap_if: "{p}.ms.ac_both_off",
            gap: "In Malware Scanning, ‘Detect active content in Microsoft Office files’ is disabled, recommended to enable it which detects active content such as macros in attached Microsoft office files comes in email."}
-        - {component: Detect Active Content in other files, recommended: Enabled, key: '{p}.ms.ac_other', check: enabled,
+        - {component: Detect Active Content in other files, recommended: Enabled, key: "{p}.ms.ac_other", check: enabled, no_gap_if: "{p}.ms.ac_both_off",
            gap: "In Malware Scanning, ‘Detect active content in other file format’ is disabled, recommended to enable it which detects active content in other attached files in email."}
-        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: '{p}.ms.actions', check: {contains: [Quarantine, Delete]}}
+        - {component: "Active content (both)", recommended: Enable, key: "{p}.ms.ac_both_off", check: disabled, show: false, ask: false, only: [exout],
+           gap: "In Malware Scanning, ‘Detect active content in Microsoft Office files’ and ‘Detect active content in other file formats’ are disabled for outbound emails. It is recommended to enable both settings to detect potentially malicious active content in outgoing attachments and prevent the transmission of malicious files to external recipients."}
+        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.actions", check: {contains: [Quarantine, Delete, recommended action]}, actions: email_ms}
         - {component: Actions set to Pass, recommended: Quarantine, key: '{p}.ms.pass_ok', check: enabled, show: false, ask: false, only: [exout],
            gap: "In Malware Scanning, some detection actions are configured as Pass ({deployed}). It is recommended to configure them as Quarantine, as per organizational requirements, to prevent emails containing malicious content from being sent to external recipients."}
     - heading: File Blocking
@@ -350,35 +391,36 @@ policy:
         - {component: File Blocking, recommended: Enable, key: '{p}.fb', check: enabled,
            gap: "File Blocking is currently disabled, and it is recommended to enable the module to prevent potentially harmful files from entering your environments."}
         - {component: Type of File Blocking, recommended: Block Specific Files (As per Client Requirement), key: '{p}.fb.type', check: info}
-        - {component: Action, recommended: Quarantine or Replace with text/file, key: '{p}.fb.action', check: info}
+        - {component: Action, recommended: Quarantine or Replace with text/file, key: "{p}.fb.action", check: info, choices: [Quarantine, Delete, Replace with text/file, Pass]}
     - heading: Web Reputation
       only: [exin, exout]
       rows:
-        - {component: Web Reputation, recommended: Enable, key: '{p}.wrs', check: enabled, fail: critical,
-           gap: "Web Reputation is disabled, recommended to enable it to detect malicious and phishing URLs."}
-        - {component: Security Level, recommended: Medium, key: '{p}.wrs.level', check: {in: [Medium, High]}, pass: info}
-        - {component: Scan message Attachments, recommended: Enable, key: '{p}.wrs.attach', check: enabled, only: [exin],
-           gap: "In Web Reputation, scanning of message attachments is disabled, recommended to enable it to find suspicious URLs and QR codes in attachments."}
+        - {component: Web Reputation, recommended: Enable, key: "{p}.wrs", check: enabled, fail: critical,
+           gap: "Web reputation is disabled, recommend to enable it. This enhances email threat detection by analyzing suspicious URLs in real time, helping to block access to phishing and malicious websites. It also uses AI-based computer vision to identify fake login pages, preventing credential theft and improving overall email security posture."}
+        - {component: Security Level, recommended: Medium, key: "{p}.wrs.level", check: {in: [Medium, High]}, pass: info, choices: [Low, Medium, High],
+           gap: {low: "Web Reputation is set to Low. It is recommended to set it to Medium to block both dangerous and highly suspicious sites, improving overall protection."}}
+        - {component: Scan message Attachments, recommended: Enable, key: "{p}.wrs.attach", check: enabled, only: [exin],
+           gap: "Web Reputation Message Attachments scanning is currently disabled. It is recommended to enable this feature to inspect attachment content, including QR codes, for suspicious or malicious URLs."}
         - {component: Scan message Attachments, recommended: Enable, key: '{p}.wrs.attach', check: enabled, only: [exout],
            gap: "In Web Reputation Message Attachments scanning for outbound emails is currently disabled. It is recommended to enable this feature to inspect attachment content, including QR codes, for suspicious or malicious URLs before sending emails."}
-        - {component: Dynamic URL scanning, recommended: Enable, key: '{p}.wrs.dynamic', check: enabled,
-           gap: "In Web Reputation, Dynamic URL scanning is disabled, recommended to enable it to analyze URLs in real time."}
-        - {component: Computer Vision, recommended: Enable, key: '{p}.wrs.cv', check: enabled,
-           gap: "In Web Reputation, Computer Vision is disabled, recommended to enable it to detect phishing websites."}
+        - {component: Dynamic URL scanning, recommended: Enable, key: "{p}.wrs.dynamic", check: enabled,
+           gap: "In web reputation Dynamic URL Scanning is disabled. It is recommended to enable it to scan suspicious URLs in real time and detect malicious websites that may not yet be identified, helping protect users from zero-day phishing attacks."}
+        - {component: Computer Vision, recommended: Enable, key: "{p}.wrs.cv", check: enabled,
+           gap: In web reputation Computer Vision is disabled. It is recommended to enable it to use AI-based image analysis for improved phishing detection and enhanced email protection.}
         - {component: Time of click Protection, recommended: Enable, key: '{p}.wrs.toc', check: enabled, only: [exin],
            gap: "In Web Reputation, Time of Click is disabled, it is recommended to enable the same as this feature allows taking actions based on the risk level to protect Exchange Online users against potential risks when users click URLs."}
         - {component: Exception, recommended: Review, key: '{p}.wrs.exception', check: disabled, pass: info, fail: info,
            gap: "There is Exception configured in Web Reputation. It is recommended to review these exceptions and remove any that are no longer necessary."}
-        - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: '{p}.wrs.actions', check: {contains: [Quarantine, Delete]},
-           gap: "In Web Reputation, the action is not configured as Quarantine. Recommended to configure the action as Quarantine to prevent emails containing malicious or suspicious URLs from reaching users' inboxes."}
+        - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: "{p}.wrs.actions", check: {contains: [Quarantine, Delete]}, actions: ex_wrs,
+           gap: The Web Reputation action for risky URLs is currently configured as Pass. It is recommended to configure it as Quarantine to prevent emails containing malicious or suspicious URLs from reaching users.}
     - heading: Virtual Analyzer
       only: [exin, exout]
       rows:
         - {component: Virtual Analyzer, recommended: Enable, key: '{p}.va', check: enabled,
            gap: "Virtual Analyzer is disabled, recommended to enable it to analyze suspicious files and URLs in a sandbox."}
-        - {component: Monitor Mode, recommended: Disable, key: '{p}.va.monitor', check: disabled,
-           gap: "Virtual Analyzer is in monitor mode, recommended to disable monitor mode so the configured actions are taken."}
-        - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: '{p}.va.actions', check: info}
+        - {component: Monitor Mode, recommended: Disable, key: "{p}.va.monitor", check: disabled,
+           gap: "Virtual Analyzer is enabled in Monitor Mode, and we recommend disabling it since in Monitor mode Suspicious objects will only be recorded in logs, messages and files will be delivered to end users, and no actions configured will apply."}
+        - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: "{p}.va.actions", check: info, actions: ex_va}
         - {component: Low Risk / Unrated action, recommended: Tag Subject, key: '{p}.va.pass_ok', check: enabled, show: false, ask: false, only: [exin],
            gap: "Virtual Analyzer action for {deployed} is set to Pass. Recommended to configure it as Tag Subject so users are aware of potential risks in emails."}
     - heading: Correlated Intelligence

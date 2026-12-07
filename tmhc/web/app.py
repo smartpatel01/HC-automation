@@ -33,6 +33,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import checklist as cl
 from .. import products
+from ..cli import RECS_FILE, saved_recommendations
 from ..engine.evaluate import load_rules, rules_for, selected_services, service_choices
 from ..products.cecp.services import chosen_services, service_of, service_tables
 from ..sources import screenshots
@@ -234,6 +235,44 @@ def _profile_from_form(form: dict, cfg: dict, ev: dict, old: Optional[dict] = No
         prof["options"].pop("scopes", None)
     prof["options"].pop("services", None)          # older opt-in list, replaced by scopes
     return prof
+
+
+def _action_widget(spec: Optional[dict], deployed: str) -> Optional[dict]:
+    """One dropdown per threat type of an action list ("Spam: Quarantine" ...), pre-set from the answer."""
+    if not spec:
+        return None
+    import re as _re
+    text = str(deployed or "")
+    mode = ""
+    for md in spec.get("modes") or []:
+        if md.lower() in text.lower():
+            mode = md
+    types = []
+    for t in spec.get("types", []):
+        opts = (spec.get("per_type") or {}).get(t) or spec.get("options", [])
+        found = ""
+        m = _re.search(r"\s*/\s*".join(_re.escape(x.strip()) for x in t.split("/")) + r"\s*:\s*", text, _re.I)
+        if m:
+            rest = text[m.end():]
+            for o in sorted(opts, key=len, reverse=True):          # longest option first ("Move to Spam")
+                if rest.lower().startswith(o.lower()):
+                    found = o
+                    break
+        types.append({"name": t, "options": opts, "selected": found})
+    if not mode and spec.get("modes") and any(t["selected"] for t in types):
+        mode = spec["modes"][-1]                    # a per-type list is a custom action
+    return {"modes": spec.get("modes") or [], "mode": mode, "types": types}
+
+
+def _licence_widget(deployed: str) -> list[dict]:
+    """Licence rows (date picker + units) from the License field."""
+    from ..products.cecp.derive import license_entries
+    entries = license_entries(deployed) if deployed else []
+    if not entries and deployed:
+        from ..engine.evaluate import _to_date
+        d = _to_date(deployed)
+        entries = [(d, "")] if d else []
+    return [{"date": d.isoformat(), "units": u} for d, u in entries] or [{"date": "", "units": ""}]
 
 
 def _check_services(form: dict, short: str) -> Optional[str]:
@@ -566,11 +605,35 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                  for p in sorted(folder.iterdir())
                  if p.is_file() and Path(p.name).suffix.lower() in EVIDENCE_EXT and not p.name.startswith(("~$", "."))]
         others = [j for j in _all_jobs(c["inbox"]) if j["client_dir"] == folder.parent.name and j["job"] != job]
+        saved = saved_recommendations(c["inbox"], product_short(prof))
+        missing = [m for m in (json.loads((folder / ".missing_recs.json").read_text(encoding="utf-8"))
+                               if (folder / ".missing_recs.json").exists() else []) if m.get("key") not in saved]
         return render(request, "client.html", client=client, job=job, url=_job_url(folder), prof=prof, st=st,
+                      missing_recs=missing,
                       status_txt=status_txt, pending=_pending_count(folder), checks=checks, files=files,
                       outputs=_outputs(folder), products=PRODUCTS, build_fields=BUILD_FIELDS,
                       short=product_short(prof), info=PRODUCT_INFO, quarter=quarter_of(prof), others=others,
                       has_zip_password=bool((c.get("defaults") or {}).get("zip_password")), active="clients")
+
+    @app.post("/r/{client}/{job}/recommendations")
+    async def save_recommendations(request: Request, client: str, job: str):
+        """Recommendations for findings the rule pack has no wording for - saved in the inbox
+        (inbox/.recommendations.yaml) and used for every later report of this product."""
+        c = cfg()
+        folder = _job_dir(c, client, job)
+        short = product_short(_read_profile(folder))
+        form = await request.form()
+        new = {k[len("rec::"):]: " ".join(str(v).split()) for k, v in form.items()
+               if k.startswith("rec::") and str(v).strip()}
+        if new:
+            path = c["inbox"] / RECS_FILE
+            data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
+            data.setdefault(short, {}).update(new)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(yaml.safe_dump(data, sort_keys=True, allow_unicode=True, width=1000), encoding="utf-8")
+            tmp.replace(path)
+            _go(folder)
+        return RedirectResponse(f"{_job_url(folder)}?recs={len(new)}", status_code=303)
 
     @app.post("/r/{client}/{job}/details")
     async def save_details(request: Request, client: str, job: str):
@@ -721,29 +784,40 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         rules = (load_rules(opts_.get("rules"), scopes=ids) if ids else rules_for(opts_))
         cat = screenshots.field_catalogue(rules)
 
+        labels = {c["id"]: c["label"] for c in choices_}
+
         def row(key, section, setting, recommended, deployed="", notes="", where="", prefilled=""):
-            typ = cat.get(key, {}).get("type", "text")
-            choices = cl.BOOL_CHOICES if typ == "bool" else (cl.DESKTOP_SERVER_CHOICES if typ == "desktop_server" else None)
             spec = cat.get(key, {})
+            typ = spec.get("type", "text")
+            choices = (spec.get("choices") or None) if typ == "choice" else \
+                cl.BOOL_CHOICES if typ == "bool" else (cl.DESKTOP_SERVER_CHOICES if typ == "desktop_server" else None)
             suggest = [x for x in dict.fromkeys([*spec.get("suggest", []), "Enabled", "Disabled",
                                                   "Not Configured", "N/A"]) if x]
-            if key.endswith(".name"):
-                suggest = []                                    # a policy name: free text
+            if key.endswith(".name") or typ in ("date", "int"):
+                suggest = []                                    # a policy name / date / number: no suggestions
             svc = service_of(key, ids)
             if svc and key in cat:                           # the rule pack's wording, also for kept rows
                 section, setting, recommended = cat[key]["section"], cat[key]["setting"], cat[key]["recommended"]
             if svc and " - " in section:
                 section = section.split(" - ", 1)[1]            # inside the service's own card
+            # which service / module a row is about - shown where rows of several services are listed
+            context = " \u203a ".join(x for x in (labels.get(svc, ""), section) if x)
+            current = next((c for c in (choices or []) if c.lower() == deployed.strip().lower()), deployed)
             return {"key": key, "section": section, "setting": setting, "recommended": recommended,
-                    "deployed": deployed, "notes": notes, "where": where, "prefilled": prefilled, "type": typ,
-                    "choices": choices, "suggest": suggest, "svc": svc}
+                    "deployed": current, "notes": notes, "where": where, "prefilled": prefilled, "type": typ,
+                    "choices": choices, "suggest": suggest, "svc": svc, "context": context,
+                    "actions": _action_widget(spec.get("actions"), deployed) if typ == "actions" else None,
+                    "licences": _licence_widget(deployed) if key == "license.expiry" else None}
 
         ws = load_workbook(path)[cl.SHEET]
         rows = []
         for r in ws.iter_rows(min_row=2, values_only=True):
             if not r[0]:
                 continue
-            rows.append(row(r[0], r[1] or "", r[2] or "", r[3] or "", "" if r[4] is None else str(r[4]),
+            if cat and r[0] not in cat:                 # no longer asked (worked out by the tool now)
+                continue
+            dep = r[4].strftime("%Y-%m-%d") if hasattr(r[4], "strftime") else ("" if r[4] is None else str(r[4]))
+            rows.append(row(r[0], r[1] or "", r[2] or "", r[3] or "", dep,
                             r[5] or "", r[6] or "", (r[7] if len(r) > 7 else None) or ""))
         if ids:
             have = {r["key"] for r in rows}

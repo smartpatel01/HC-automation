@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from pathlib import Path
 from typing import Any, Optional
 
 import yaml
@@ -251,6 +250,9 @@ class _Builder:
 
         # ---- gaps --------------------------------------------------------
         gap_text = rule.get("gap")
+        if isinstance(gap_text, dict):              # wording per answer: {Low: "...", High: "...", _: "..."}
+            low = {str(k).lower(): v for k, v in gap_text.items()}
+            gap_text = low.get(deployed.strip().lower(), low.get("_"))
         fire = (result is False) or (rule.get("gap_always") and key == "_always")
         if fire and rule.get("no_gap_if"):          # e.g. no action gap when the policy is monitor-only
             cond = hc.get(rule["no_gap_if"])
@@ -264,6 +266,18 @@ class _Builder:
                 self.shared_gaps[gid] = Gap(text="", key=gid, scope=scope)
                 (hc.gaps_server if scope == "server" else hc.gaps_policy).append(self.shared_gaps[gid])
             self.shared[gid].append((extra or {}).get("name", ""))
+        elif fire and not gap_text and not rule.get("gap_from") and status in (Status.CONCERN, Status.CRITICAL):
+            # a finding with no recommendation yet: the website asks for one (saved for later reports)
+            raw = rule.get("_raw_key") or key
+            miss = hc.metrics.setdefault("missing_recs", [])
+            entry = next((m for m in miss if m["key"] == raw), None)
+            if entry is None:
+                entry = {"key": raw, "component": component, "section": section, "deployed": deployed,
+                         "policies": []}
+                miss.append(entry)
+            name = (extra or {}).get("name")
+            if name and name not in entry["policies"]:
+                entry["policies"].append(name)
         elif fire and gap_text and (not rule.get("gap_only") or (extra or {}).get("scope") in rule["gap_only"]):
             text = _fmt(gap_text, hc, deployed=deployed, extra=extra)
             gap = Gap(text=text, severity=status if status != Status.INFO else Status.INFO,
@@ -382,7 +396,7 @@ def _evaluate_scoped(hc: HealthCheck, b: "_Builder", pol: dict) -> None:
                 rid += 1
                 if rule.get("only") and sid not in rule["only"]:
                     continue
-                r = dict(rule, _rid=rid)
+                r = dict(rule, _rid=rid, _raw_key=rule.get("key"))
                 for k in ("key", "display_key"):
                     if r.get(k):
                         r[k] = r[k].replace("{p}", sid)
@@ -475,3 +489,19 @@ def status_counts(hc: HealthCheck) -> dict[str, int]:
         if r.group != "__heading__":
             out[r.status.value] += 1
     return out
+
+
+def apply_saved_recommendations(rules: dict, saved: dict) -> int:
+    """Recommendations added on the website ({rule key: text}) for findings the
+    rule pack has no wording for. The rule pack's own wording always wins."""
+    n = 0
+    if not saved:
+        return 0
+    for part in ("server", "policy"):
+        for g in (rules.get(part) or {}).get("groups", []) + (rules.get(part) or {}).get("tail_groups", []):
+            for r in g.get("rows", []):
+                if not r.get("gap") and r.get("key") in saved and str(saved[r["key"]]).strip():
+                    r["gap"] = str(saved[r["key"]]).strip()
+                    n += 1
+    return n
+

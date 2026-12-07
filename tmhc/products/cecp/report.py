@@ -10,7 +10,7 @@ from docx.shared import Emu
 from tmhc.models import Gap, HealthCheck
 from tmhc.render.docx_report import _headline, _pretty_date, _replace_picture_after
 
-CECP_EXEC_SKIP = ("asp.act_unusual", "ms.unscannable_ok", "wrs.exception")
+CECP_EXEC_SKIP = ("asp.act_unusual", "asp.pass_ok", "ms.unscannable_ok", "wrs.exception")
 
 
 # token in the heading of each CECP policy block (heading -> table -> caption) of the template

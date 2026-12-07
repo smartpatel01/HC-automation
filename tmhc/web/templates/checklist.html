@@ -12,7 +12,7 @@
 {% if first %}<div class="card" style="padding:0;border-color:var(--amber)"><div style="padding:14px 16px 4px"><h2 style="margin:0">Not captured in the last report (<span data-count>{{ first|length }}</span>)</h2>
 <p class="muted" style="margin:4px 0 8px">These rows say "Not captured" in the report right now.</p></div><table>
 <tr><th>Setting</th><th>Trend recommended</th><th>Deployed</th><th>Where in the console</th></tr>
-{% for r in first %}{% set loop_id = 'f' ~ loop.index %}{% include "_clrow.html" %}{% endfor %}</table></div>
+{% set show_context = true %}{% for r in first %}{% set loop_id = 'f' ~ loop.index %}{% include "_clrow.html" %}{% endfor %}{% set show_context = false %}</table></div>
 {% elif built %}<p class="msg ok">Nothing is "Not captured" in the last report.</p>{% endif %}
 {% if rest %}<div class="card" style="padding:0"><div style="padding:14px 16px 4px"><h2 style="margin:0">{{ ('General settings' if services else 'All other settings') if first or services else 'All settings' }}</h2></div><table>
 <tr><th>Setting</th><th>Trend recommended</th><th>Deployed</th><th>Where in the console</th></tr>

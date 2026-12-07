@@ -225,15 +225,21 @@ def derive(hc: HealthCheck) -> None:
 
     # ---- Exchange: modules applied to incoming messages only ---------------------------------
     partial = []
-    for key, label in (("exo.asp", "Advanced Spam Protection"), ("exo.wrs", "Web Reputation"),
-                       ("exo.va", "Virtual Analyzer")):
+    modules = (("exo.asp", "Advanced Spam Protection"), ("exo.ms", "Malware Scanning"), ("exo.fb", "File Blocking"),
+               ("exo.wrs", "Web Reputation"), ("exo.va", "Virtual Analyzer"))
+    for key, label in modules:
         mod, apply = f(key), f(f"{key}.apply")
-        if mod is not None and mod.value and apply is not None and str(apply.value).lower() != "all":
+        on = mod is None or mod.value or key == "exo.ms"          # Malware Scanning has no on/off switch
+        if on and apply is not None and "all" not in str(apply.value).lower():
             partial.append(label)
-    any_apply = [f(f"{k}.apply") for k in ("exo.asp", "exo.wrs", "exo.va") if f(f"{k}.apply") is not None]
+    any_apply = [f(f"{k}.apply") for k, _ in modules if f(f"{k}.apply") is not None]
     if any_apply:
-        _add(hc, "exo.apply_all", not partial, "All messages" if not partial else "Incoming only: " + ", ".join(partial),
-             any_apply[0], "Apply to of ASP / WRS / VA")
+        # two or more modules on incoming only: one combined finding instead of one per module
+        _add(hc, "exo.apply_all", len(partial) < 2,
+             "All messages" if not partial else "Incoming only: " + ", ".join(partial), any_apply[0],
+             "Apply to of the modules", force=True)
+        _add(hc, "exo.apply_multi", len(partial) >= 2, ", ".join(partial) or "-", any_apply[0],
+             "modules on incoming messages only", force=True)
     m["exo_incoming_modules"] = _join_plain(partial)
     m["exo_incoming_modules_bold"] = _join_bold(partial, glue=" and ")
     for p in ("exo", "exin", "gm", "gmi"):       # inbound: Low Risk / Unrated should be Tag Subject
@@ -242,6 +248,35 @@ def derive(hc: HealthCheck) -> None:
             risks = set_to_pass(va.display, ["Low Risk", "Unrated"])
             _add(hc, f"{p}.va.pass_ok", not risks, " & ".join(risks) if risks else "Configured", va,
                  "Virtual Analyzer actions", force=True)
+    # Exchange: Graymail / Unusual signal actions set to Pass
+    acts, unusual = f("exo.asp.actions"), f("exo.asp.act_unusual")
+    if acts is not None or unusual is not None:
+        pas = set_to_pass(acts.display, ["Graymail", "Unusual signal"]) if acts is not None else []
+        if unusual is not None and "pass" in str(unusual.value).lower() and "Unusual signal" not in pas:
+            pas.append("Unusual signal")
+        _add(hc, "exo.asp.pass_ok", not pas, " & ".join(pas) if pas else "Configured", acts or unusual,
+             "Advanced Spam Protection actions", force=True)
+    # Malware Scanning: unscannable / oversize files read from the action list when not on screen
+    for p in ("exo",) + GMAIL:
+        acts = f(f"{p}.ms.actions")
+        if acts is not None and f(f"{p}.ms.act_unscannable") is None and f(f"{p}.ms.act_size") is None:
+            pas = set_to_pass(acts.display, ["Unscannable compressed files", "Size of file attachments exceeds 150 MB",
+                                             "Size of file attachments"])
+            if pas or "custom" in acts.display.lower():
+                _add(hc, f"{p}.ms.unscannable_ok", not pas, "Pass" if pas else "Configured", acts,
+                     "unscannable / oversize actions")
+    # Exchange inline outbound: both active-content options off -> one finding
+    off = [f(f"exout.ms.{x}") for x in ("ac_office", "ac_other")]
+    if all(x is not None for x in off):
+        _add(hc, "exout.ms.ac_both_off", not off[0].value and not off[1].value,
+             "Both disabled" if not off[0].value and not off[1].value else "-", off[0], "active content options")
+    # inline-mode policy without the API-based one
+    ids = set(m.get("scope_ids") or [])
+    if ids:
+        inline_only = (ids & {"exin", "exout"} and "exo" not in ids) or (ids & {"gmi", "gmo"} and "gm" not in ids)
+        hc.add_fact(Fact(key="cecp.api_mode", value=not inline_only,
+                         display="Inline mode only" if inline_only else "API-based", source=Source.MANUAL,
+                         evidence="services selected for this report"))
     for p in ("exout", "gmo"):                  # outbound: no threat type left at Pass
         ms = f(f"{p}.ms.actions")
         if ms is not None:

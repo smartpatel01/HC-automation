@@ -218,7 +218,21 @@ def field_catalogue(rules: dict) -> dict[str, dict]:
             arg = next(iter(chk.values()))
             suggest = [str(a) for a in (arg if isinstance(arg, list) else [arg])
                        if isinstance(a, (str, int)) and str(a) not in ("smart", "all", "specific", "customised")]
+        choices = rule.get("choices")
+        if isinstance(choices, dict):                 # per policy: {spo: [All sites, ...], _: [...]}
+            choices = choices.get(prefix or "_", choices.get("_"))
+        values = rule.get("choice_values") or {}
+        if choices:                                   # a dropdown of exactly these answers
+            typ = "choice"
+        actions = rule.get("actions")
+        if isinstance(actions, str):                  # a named action list (policy.action_sets)
+            actions = (rules.get("policy") or {}).get("action_sets", {}).get(actions)
+        if isinstance(actions, dict) and prefix and any(k in actions for k in (prefix, "_")) and "types" not in actions:
+            actions = actions.get(prefix, actions.get("_"))
+        if actions:
+            typ = "actions"
         cat[key] = {"label": label.replace("{p}", ""), "type": typ, "vocab": vocab, "suggest": suggest,
+                    "choices": list(choices or []), "choice_values": dict(values), "actions": actions or None,
                     "section": (block or heading or "").replace("{policy_name}", "Policy"),
                     "setting": rule.get("component") or rule.get("group") or "",
                     "recommended": rule.get("recommended", "")

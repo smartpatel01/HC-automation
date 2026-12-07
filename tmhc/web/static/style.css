@@ -273,3 +273,17 @@ label.svc-btn{position:relative;display:inline-block;margin:0;cursor:pointer}
 .svc-btn input:disabled+span{opacity:.5;cursor:not-allowed}
 .svc-none{margin:4px 0 0}
 .svc-table-card .svc-g{min-width:0;margin-bottom:2px}
+/* checklist: which service / module a row is about, action lists, licences */
+.cl-ctx{font-size:11.5px;color:var(--teal-d);font-weight:600;margin-top:2px;letter-spacing:.01em}
+.cl-actions{display:flex;flex-direction:column;gap:6px;min-width:280px}
+.cl-act-table{border-collapse:collapse;width:100%}
+.cl-act-table td{border:0;padding:2px 0;font-size:12.5px;vertical-align:middle}
+.cl-act-table td:first-child{padding-right:10px;color:var(--navy);white-space:nowrap}
+.cl-act-table select{width:100%;min-width:170px}
+.cl-act-mode{margin-bottom:2px}
+.cl-lic{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.cl-lic-row{display:flex;gap:6px;align-items:center}
+.cl-lic-row input[type=date]{width:160px}.cl-lic-row input[type=number]{width:90px}
+.rec-card{border-color:var(--amber)}
+.rec-item{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.rec-item textarea{width:100%;font:inherit;font-size:13px;padding:8px 10px;border:1px solid #cdd6e0;border-radius:8px;resize:vertical}

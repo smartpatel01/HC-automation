@@ -237,3 +237,56 @@
     apply();
   });
 })();
+
+/* Fill in settings: action lists ("Spam: Quarantine" per threat type) and licences
+   (date picker + units) are written into the hidden field that is saved. */
+(function () {
+  "use strict";
+  document.querySelectorAll("[data-actions]").forEach(function (box) {
+    var out = box.querySelector("[data-actions-value]");
+    var mode = box.querySelector("[data-actions-mode]");
+    var table = box.querySelector(".cl-act-table");
+    function write() {
+      var custom = mode && mode.value === mode.options[mode.options.length - 1].value;
+      if (table && mode) table.hidden = !custom;
+      var lines = [];
+      box.querySelectorAll("[data-actions-type]").forEach(function (s) {
+        if (s.value) lines.push(s.dataset.actionsType + ": " + s.value);
+      });
+      if (!mode) out.value = lines.join("\n");                       // e.g. Spam: Quarantine
+      else if (!custom) out.value = mode.value;                       // TrendAI recommended action
+      else out.value = mode.value + (lines.length ? ":\n" + lines.join("\n") : "");
+    }
+    box.querySelectorAll("select").forEach(function (s) {
+      s.addEventListener("change", write);
+    });
+  });
+
+  document.querySelectorAll("[data-licences]").forEach(function (box) {
+    var out = box.querySelector("[data-lic-value]");
+    var add = box.querySelector("[data-lic-add]");
+    function write() {
+      var parts = [];
+      box.querySelectorAll("[data-lic-row]").forEach(function (row) {
+        var d = row.querySelector("[data-lic-date]").value, u = row.querySelector("[data-lic-units]").value;
+        if (d) parts.push(u ? d + " (" + u + " units)" : d);
+      });
+      out.value = parts.join("; ");
+    }
+    function wire(row) {
+      row.querySelectorAll("input").forEach(function (i) { i.addEventListener("input", write); });
+      row.querySelector("[data-lic-del]").addEventListener("click", function () {
+        if (box.querySelectorAll("[data-lic-row]").length > 1) row.remove();
+        else row.querySelectorAll("input").forEach(function (i) { i.value = ""; });
+        write();
+      });
+    }
+    box.querySelectorAll("[data-lic-row]").forEach(wire);
+    add.addEventListener("click", function () {
+      var rows = box.querySelectorAll("[data-lic-row]");
+      var row = rows[rows.length - 1].cloneNode(true);
+      row.querySelectorAll("input").forEach(function (i) { i.value = ""; });
+      add.before(row); wire(row); row.querySelector("input").focus();
+    });
+  });
+})();

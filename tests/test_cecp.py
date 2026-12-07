@@ -418,7 +418,7 @@ def test_learned_from_the_nov_2026_engagement_reports():
     heads = [t for h, t in gaps if h]
     assert heads[0] == "In Exchange Online - Default Exchange Policy ATP(Monitor Only):"
     body = [t for h, t in gaps if not h]
-    assert body[0].startswith("The policy is currently configured in Monitor Only mode")
+    assert body[0].startswith("Exchange Online policy is currently configured in Monitor Only mode")
     assert not any(t.startswith("In Web Reputation, the action is not configured") for t in body)   # monitor-only
     assert any(t.startswith("Advanced Spam Protection is currently disabled; it is recommended") for t in body)
     assert any(t.startswith("The policy is currently applied to Test User only") for t in body)
@@ -470,3 +470,107 @@ def test_pass_actions_and_several_licences(tmp_path):
     wb.save(path)
     facts = checklist.read(path, {"license.expiry": {"type": "date"}})
     assert facts[0].display == "2027-10-06 (500 units); 2027-12-03 (250 units)"
+
+
+# ------------------------------------------------ fill-in dropdowns, Apply to, recommendations
+def test_fill_in_dropdowns_and_action_lists():
+    from tmhc.sources import screenshots
+    cat = screenshots.field_catalogue(load_rules("cecp", scopes=["exo", "spo", "gm"]))
+    assert cat["exo.monitor_only"]["choices"] == ["Enforced", "Monitor only"]
+    assert cat["exo.target"]["choices"] == ["All users", "Selected users"]
+    assert cat["spo.target"]["choices"] == ["All sites", "Selected sites"]
+    assert cat["cecp.hp_user"]["choices"] == ["Configured", "Not configured"]
+    assert cat["exo.asp.level"]["choices"] == ["Low", "Medium", "High"]
+    assert cat["exo.asp.apply"]["choices"] == ["All Messages", "Incoming messages"]
+    assert cat["exo.asp.actions"]["type"] == "actions"
+    assert cat["exo.asp.actions"]["actions"]["per_type"]["Unusual signal"][0] == "Add Disclaimer"
+    assert cat["gm.asp.actions"]["actions"]["options"][3] == "Move to Spam"
+    assert cat["exo.ms.actions"]["actions"]["modes"] == ["TrendAI recommended action", "Custom action"]
+    for k in ("exo.apply_all", "cecp.services", "exo.asp.pass_ok", "cecp.api_mode"):
+        assert k not in cat                                   # worked out by the tool, never asked
+
+
+def test_checklist_dropdown_answers_map_to_values(tmp_path):
+    from tmhc import checklist
+    import openpyxl
+    from tmhc.sources import screenshots
+    cat = screenshots.field_catalogue(load_rules("cecp", scopes=["exo"]))
+    path = tmp_path / "cl.xlsx"
+    keys = {"exo.monitor_only": "Monitor only", "cecp.hp_user": "Not configured", "cecp.hp_domain": "Configured",
+            "exo.asp.level": "High"}
+    checklist.write(path, {k: cat[k] for k in keys}, [])
+    wb = openpyxl.load_workbook(path)
+    ws = wb["Checklist"]
+    for row in range(2, ws.max_row + 1):
+        ws.cell(row=row, column=checklist.COL_DEPLOYED).value = keys[ws.cell(row=row, column=1).value]
+    wb.save(path)
+    got = {f.key: f.value for f in checklist.read(path, cat)}
+    assert got == {"exo.monitor_only": True, "cecp.hp_user": False, "cecp.hp_domain": True, "exo.asp.level": "High"}
+
+
+def _exo_hc(vals):
+    hc = HealthCheck(client_name="Acme")
+    for k, v in vals.items():
+        hc.add_fact(Fact(key=k, value=v[0], display=v[1], source=Source.MANUAL))
+    hc.metrics["scope_ids"] = ["exo"]
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", scopes=["exo"]))
+    return hc
+
+
+def test_apply_to_incoming_messages():
+    on = {"exo.asp": (True, "Enabled"), "exo.wrs": (True, "Enabled"), "exo.va": (True, "Enabled"),
+          "exo.fb": (True, "Enabled")}
+    one = _exo_hc({**on, "exo.asp.apply": ("Incoming messages", "Incoming messages"),
+                   "exo.wrs.apply": ("All Messages", "All Messages")})
+    rows = {r.key: r for r in one.rows_policy if r.key}
+    assert rows["exo.asp.apply"].status.value == "concern" and rows["exo.wrs.apply"].status.value == "good"
+    texts = [g.text for g in one.gaps_policy if not g.heading]
+    assert any(t.startswith("Advanced Spam Protection is currently applied only to incoming messages") for t in texts)
+    two = _exo_hc({**on, "exo.asp.apply": ("Incoming messages", "Incoming messages"),
+                   "exo.fb.apply": ("Incoming messages", "Incoming messages"),
+                   "exo.va.apply": ("Incoming messages", "Incoming messages")})
+    texts = [g.text for g in two.gaps_policy if not g.heading]
+    assert ("Advanced Spam Protection, File Blocking and Virtual Analyzer are currently applied only to incoming "
+            "messages. It is recommended to apply them to all messages") in " ".join(texts)
+    assert not any(t.startswith(("Advanced Spam Protection is currently applied", "File blocking is currently"))
+                   for t in texts)                                    # one combined finding
+
+
+def test_level_and_action_findings():
+    hc = _exo_hc({"exo.asp": (True, "Enabled"), "exo.asp.level": ("High", "High"),
+                  "exo.asp.actions": ("x", "Spam: Move to Junk Email folder\nGraymail: Pass\nUnusual signal: Pass")})
+    rows = {r.key: r for r in hc.rows_policy if r.key}
+    assert rows["exo.asp.level"].status.value == "concern" and rows["exo.asp.actions"].status.value == "concern"
+    texts = [g.text for g in hc.gaps_policy if not g.heading]
+    assert any(t.startswith("The Advanced Spam Protection detection level is set to High") for t in texts)
+    assert any(t.startswith("Graymail and Unusual Signal actions in Advanced Spam Protection are configured as Pass")
+               for t in texts)
+
+
+def test_missing_and_saved_recommendations():
+    from tmhc.engine.evaluate import apply_saved_recommendations
+    vals = {"exo.asp": (True, "Enabled"), "exo.asp.collect": (False, "Disabled")}
+    hc = _exo_hc(vals)
+    miss = {m["key"]: m for m in hc.metrics.get("missing_recs", [])}
+    assert "exo.asp.collect" in miss and miss["exo.asp.collect"]["component"] == "Collect Suspicious email"
+    rules = load_rules("cecp", scopes=["exo"])
+    assert apply_saved_recommendations(rules, {"exo.asp.collect": "Collect suspicious email is disabled. Enable it."}) == 1
+    hc = HealthCheck(client_name="Acme")
+    for k, v in vals.items():
+        hc.add_fact(Fact(key=k, value=v[0], display=v[1], source=Source.MANUAL))
+    derive_cecp.derive(hc)
+    evaluate(hc, rules)
+    assert "Collect suspicious email is disabled. Enable it." in [g.text for g in hc.gaps_policy]
+    assert "exo.asp.collect" not in {m["key"] for m in hc.metrics.get("missing_recs", [])}
+
+
+def test_api_mode_and_policy_off():
+    hc = HealthCheck(client_name="Acme")
+    hc.add_fact(Fact(key="teams.policy_on", value=False, display="Disabled", source=Source.MANUAL))
+    hc.metrics["scope_ids"] = ["exin", "teams"]
+    derive_cecp.derive(hc)
+    evaluate(hc, load_rules("cecp", scopes=["exin", "teams"]))
+    texts = [g.text for g in hc.gaps_server + hc.gaps_policy]
+    assert any(t.startswith("API-based protection policy is not enabled") for t in texts)
+    assert any(t.startswith("Microsoft Teams Policy is disabled") for t in texts)

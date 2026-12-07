@@ -170,7 +170,15 @@ def write(path: str | Path, catalogue: dict[str, dict], covered: Iterable[str],
         cell = ws.cell(row=r, column=COL_DEPLOYED)
         cell.fill = yellow
         typ = spec.get("type")
-        if typ == "bool":
+        if typ == "choice" and spec.get("choices"):
+            dv = DataValidation(type="list", formula1='"' + ",".join(spec["choices"]) + '"', allow_blank=True)
+            dv.showErrorMessage = False
+            ws.add_data_validation(dv)
+            dv.add(cell)
+        elif typ == "actions":
+            ws.cell(row=r, column=COL_NOTES).value = (ws.cell(row=r, column=COL_NOTES).value or
+                                                      "one line per type, e.g. 'Spam: Quarantine'")
+        elif typ == "bool":
             dv_bool.add(cell)
         elif typ == "desktop_server":
             dv_ds.add(cell)
@@ -246,9 +254,11 @@ def read(path: str | Path, catalogue: dict[str, dict]) -> list[Fact]:
         prefilled = row[COL_PREFILLED - 1] if len(row) >= COL_PREFILLED else None
         if prefilled is not None and str(prefilled).strip() == display:
             continue          # untouched screenshot reading: keep it as screenshot evidence
-        typ = catalogue.get(key, {}).get("type", "text")
+        spec = catalogue.get(key, {})
+        typ = spec.get("type", "text")
         note = row[COL_NOTES - 1]
-        value = _value_for(display, typ)
+        values = {str(k).lower(): v for k, v in (spec.get("choice_values") or {}).items()}
+        value = values[display.lower()] if display.lower() in values else _value_for(display, typ)
         if typ == "date":
             import datetime as _dt
             try:

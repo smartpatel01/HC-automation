@@ -25,7 +25,7 @@ tables:
     12: exo.asp.retro
     13: exo.asp.graymail
     14: exo.asp.bec
-    15: exo.asp.act_unusual
+    15: exo.asp.actions
     17: exo.ms.apply
     18: exo.ms.files
     19: exo.ms.pml

@@ -293,3 +293,34 @@ def test_cecp_service_buttons_on_new_report_and_checklist(site):
     nxt = client.get("/new?product=CECP&client=Gmail%20Co").text
     import re
     assert re.findall(r'name="scope_(\w+)" value="1" data-svc-id="\w+" checked', nxt) == ["exo", "gdr"]
+
+
+def test_fill_in_page_widgets_and_recommendations(site):
+    import json
+    client, cfg_path, inbox = site
+    _login(client)
+    data = {"client_name": "Widget Co", "product": "Cloud Email and Collaboration Protection", "_svc_form": "1",
+            "scope_exo": "1"}
+    r = client.post("/new", data=data, files={"logs_zip": ("logs.zip", _logs_zip())}, follow_redirects=False)
+    url = r.headers["location"]
+    folder = next((inbox / "Widget Co").glob("CECP Q* *"))
+    page = client.get(url + "/checklist").text
+    assert 'data-actions-type="Unusual signal"' in page and "Add Disclaimer" in page     # action per threat type
+    assert "data-lic-add" in page and 'type="date"' in page                              # licence date picker
+    assert ">Monitor only</option>" in page and ">Incoming messages</option>" in page
+    hp = page.split("High Profile User")[1].split("</tr>")[0]
+    assert ">Not configured</option>" in hp and ">Not Configured</option>" not in hp and ">Enabled<" not in hp
+    # the report page asks for a recommendation the rule pack does not have
+    (folder / ".missing_recs.json").write_text(json.dumps([{"key": "exo.asp.collect", "component": "Collect Suspicious email",
+                                                            "section": "Advanced Spam Protection", "deployed": "Disabled",
+                                                            "policies": ["Default Exchange Policy ATP"]}]))
+    page = client.get(url).text
+    assert "Recommendation needed (1)" in page and 'name="rec::exo.asp.collect"' in page
+    r = client.post(url + "/recommendations", data={"rec::exo.asp.collect": "Collect  suspicious email is off.\nEnable it."},
+                    follow_redirects=False)
+    assert r.status_code == 303 and "recs=1" in r.headers["location"]
+    saved = yaml.safe_load((inbox / ".recommendations.yaml").read_text())
+    assert saved == {"CECP": {"exo.asp.collect": "Collect suspicious email is off. Enable it."}}
+    assert "Recommendation needed" not in client.get(url).text                        # saved: not asked again
+    from tmhc.cli import saved_recommendations
+    assert saved_recommendations(folder, "CECP") == {"exo.asp.collect": "Collect suspicious email is off. Enable it."}

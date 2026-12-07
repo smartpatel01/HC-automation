@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 
 from . import checklist
-from .engine.evaluate import evaluate, rules_for, status_counts
+from .engine.evaluate import apply_saved_recommendations, evaluate, rules_for, status_counts
 from .models import Fact, HealthCheck, Source
 from .render.docx_report import render
 from .render.review import write_review
@@ -185,6 +185,31 @@ def make_checklist(profile_path: Path, force: bool = False, sync: bool = False, 
     return path
 
 
+RECS_FILE = ".recommendations.yaml"
+
+
+def recommendations_file(start: Path) -> Path:
+    """Recommendations added on the website live in the inbox (inbox/.recommendations.yaml):
+    the first one found from the report folder upwards, else one next to the report."""
+    start = Path(start).resolve()
+    for d in [start, *list(start.parents)[:3]]:
+        if (d / RECS_FILE).exists():
+            return d / RECS_FILE
+    return start / RECS_FILE
+
+
+def saved_recommendations(base: Path, short: str) -> dict:
+    """{rule key: recommendation} saved for this product."""
+    p = recommendations_file(base)
+    if not p.exists():
+        return {}
+    try:
+        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError:
+        return {}
+    return dict(data.get(short.upper()) or {})
+
+
 def build(profile_path: Path, out_dir: Path | None = None, offline: bool = False,
           dry_run: bool = False, template: Path | None = None, progress=None) -> HealthCheck:
     """Build the report (and presentation). `progress(pct, stage)` gets the
@@ -194,6 +219,7 @@ def build(profile_path: Path, out_dir: Path | None = None, offline: bool = False
     prof, base, opts, ev = _load_profile(profile_path)
     rules = rules_for(opts)
     short = pack_short(rules)
+    apply_saved_recommendations(rules, saved_recommendations(base, short))
     hc, report = _new_healthcheck(prof)
     say = print
     out_dir = out_dir or (base / "output")
