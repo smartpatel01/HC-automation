@@ -38,15 +38,42 @@ PDF_THREATS = [("Ransomware", "Ransomware"), ("Malicious files", "Malicious file
 NOT_THREATS = ("unscannable", "suspicious object")
 
 
+# The console exports at most this many records per detection log file; a file that
+# reaches it is cut off (Spam usually is), so the real count is higher.
+EXPORT_CAP = 10_000
+
+
+def _is_detection_log(p: Path) -> bool:
+    try:
+        with open(p, encoding="utf-8-sig", errors="ignore") as fh:
+            head = fh.readline()
+    except OSError:
+        return False
+    return "Threat type" in head and ("Scan source" in head or "Security filter" in head)
+
+
+def find_detection_logs(logs_dir: Path) -> list[Path]:
+    """Every detection log export in the logs (several when the month was exported in parts)."""
+    return [p for p in sorted(logs_dir.rglob("*.csv")) if _is_detection_log(p)]
+
+
 def find_detection_log(logs_dir: Path) -> Optional[Path]:
-    for p in sorted(logs_dir.rglob("*.csv")):
-        try:
-            head = p.read_text(encoding="utf-8-sig", errors="ignore").splitlines()[0]
-        except (OSError, IndexError):
-            continue
-        if "Threat type" in head and ("Scan source" in head or "Security filter" in head):
-            return p
-    return None
+    logs = find_detection_logs(logs_dir)
+    return logs[0] if logs else None
+
+
+def merge_detections(parts: list[list[dict]]) -> list[dict]:
+    """Rows of several exports; a record exported twice (overlapping date ranges) counts once."""
+    seen: collections.Counter = collections.Counter()
+    out: list[dict] = []
+    for rows in parts:
+        here = collections.Counter(tuple(sorted(r.items())) for r in rows)
+        for r in rows:
+            key = tuple(sorted(r.items()))
+            if seen[key] < here[key]:          # keep as many copies as the file that has the most
+                seen[key] += 1
+                out.append(r)
+    return out
 
 
 def find_report_pdf(logs_dir: Path) -> Optional[Path]:
@@ -185,8 +212,11 @@ def _top(counter: collections.Counter, n: int) -> list[tuple[str, int]]:
     return [(k, v) for k, v in counter.most_common(n) if k]
 
 
-def detection_metrics(rows: list[dict], pdf: dict | None = None) -> dict:
-    """Everything the detections section and the presentation need."""
+def detection_metrics(rows: list[dict], pdf: dict | None = None, capped: set | frozenset = frozenset()) -> dict:
+    """Everything the detections section and the presentation need.
+
+    ``capped``: threat types found in a log file that hit the export limit - without
+    a count from the PDF their number is only a floor ("more than ...")."""
     pdf = pdf or {}
     m: dict = {}
     dates = [d for d in (_when(r.get("Detected", "")) for r in rows) if d]
@@ -206,7 +236,8 @@ def detection_metrics(rows: list[dict], pdf: dict | None = None) -> dict:
         m["month_name"] = end.strftime("%B")
     by_type = collections.Counter(r.get("Threat type", "") for r in rows)
     csv_threats = {t: n for t, n in by_type.items() if t and not t.lower().startswith(NOT_THREATS)}
-    counts = dict(pdf.get("threat_counts") or {}) or csv_threats
+    pdf_counts = dict(pdf.get("threat_counts") or {})
+    counts = pdf_counts or csv_threats
     m["threat_counts"] = {t: n for t, n in counts.items() if n}
     m["threats_total"] = sum(m["threat_counts"].values())
     m["total_scans"] = pdf.get("total_scans")
@@ -221,6 +252,8 @@ def detection_metrics(rows: list[dict], pdf: dict | None = None) -> dict:
         sel = [r for r in rows if r.get("Threat type", "") == ttype]
         actions = collections.Counter(r.get("Action", "") or "Unknown" for r in sel)
         info = {"count": m["threat_counts"][ttype], "rows": len(sel), "actions": _top(actions, 10)}
+        if ttype in capped and ttype not in pdf_counts:
+            info["more_than"] = True        # the export was cut off and no PDF count: "more than N"
         if ttype == "Malicious URLs":
             urls = collections.Counter(defang(re.sub(r"^[^:]{0,40}:\s*", "", r.get("Security risk / Anomaly name", "")))
                                        for r in sel)
@@ -312,9 +345,11 @@ def count_sentence(ttype: str, info: dict, m: dict, short: bool = False) -> str:
     frm = m.get("period_from_short" if short else "period_from", "")
     to = m.get("period_to_short" if short else "period_to", "")
     low = ttype.lower()
+    verb = "were detected" if low == "phishing" else "detected" if low == "malicious urls" else "triggered"
+    if info.get("more_than"):          # the log export stops at 10,000 records
+        return f"There were more than {n:,} detections of {ttype} {verb.replace('were ', '')} from {frm} to {to}."
     if n == 1:
         return f"There was only 1 detection of {ttype} detected from {frm} to {to}."
-    verb = "were detected" if low == "phishing" else "detected" if low == "malicious urls" else "triggered"
     return f"There was a total of {n:,} detections of {ttype} {verb} from {frm} to {to}."
 
 
@@ -339,12 +374,25 @@ def load_exports(hc: HealthCheck, logs_dir: Path, prof: dict, opts: dict, say=pr
     else:
         hc.warnings.append("No monthly report PDF in the logs - total items scanned is taken from the "
                            "detection log only")
-    log = find_detection_log(logs_dir)
-    rows = read_detections(log) if log else []
-    if log:
-        say(f"detection log: {log.name} ({len(rows)} rows)")
-    else:
+    logs = find_detection_logs(logs_dir)
+    parts, capped = [], set()
+    for log in logs:
+        part = read_detections(log)
+        parts.append(part)
+        say(f"detection log: {log.relative_to(logs_dir)} ({len(part):,} rows)")
+        if len(part) >= EXPORT_CAP:
+            capped |= {r.get("Threat type", "") for r in part}
+            hc.warnings.append(
+                f"{log.name}: {len(part):,} rows - the console's export limit, so detections are cut off. "
+                + ("Counts come from the monthly report PDF; " if pdf_info.get("threat_counts") else
+                   "Without the monthly report PDF the counts read 'more than ...'; ")
+                + "for complete charts export the month in parts (by date range or threat type) and "
+                  "upload every logs zip.")
+    rows = merge_detections(parts)
+    if len(logs) > 1:
+        say(f"detection logs merged: {len(rows):,} rows")
+    if not logs:
         hc.warnings.append("No detection log export (result.csv) in the logs - detection charts need it")
     if rows or pdf_info:
-        hc.metrics.update(detection_metrics(rows, pdf_info))
+        hc.metrics.update(detection_metrics(rows, pdf_info, capped=capped))
     hc.metrics["logs_dir_files"] = sorted(p.name for p in logs_dir.rglob("*") if p.is_file())

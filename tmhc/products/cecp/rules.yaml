@@ -35,6 +35,9 @@ server:
         - {component: Attachment Password Guessing, recommended: Configure with Password, key: cecp.pwd_guess,
            display_key: cecp.pwd_display, check: enabled, pass: info,
            gap: "Attachment Password Guessing is disabled, recommended to enable it so password-protected attachments can be opened and scanned."}
+        # Administration > Email Reporting. No recommendation yet: when it is disabled the
+        # website asks for one once and keeps it (inbox/.recommendations.yaml).
+        - {component: Email Reporting, recommended: Enabled, key: cecp.email_reporting, check: enabled, pass: info}
         - {component: DLP Policy, recommended: Enable, key: cecp.dlp_any, check: enabled, show: false, gap_rank: 1,
            gap: "DLP Policy is not configured for any of the services, it is recommended to configure at least one DLP policy with Pass action to monitor activity. And, if needed, create a new Policy with Delete or Quarantine action for specific templates after analyzing logs."}
         - {component: API-based protection, recommended: Enable, key: cecp.api_mode, check: enabled, show: false, ask: false,

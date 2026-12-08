@@ -575,3 +575,108 @@ def test_api_mode_and_policy_off():
     texts = [g.text for g in hc.gaps_server + hc.gaps_policy]
     assert any(t.startswith("API-based protection policy is not enabled") for t in texts)
     assert any(t.startswith("Microsoft Teams Policy is disabled") for t in texts)
+
+
+# ---------------------------------------------------------------- several log files and the 10,000 export cap
+def _rows_csv(rows: list[list[str]]) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(COLS)
+    w.writerows(rows)
+    return buf.getvalue()
+
+
+def _spam_rows(n: int, day: int = 10) -> list[list[str]]:
+    return [[f"Sep {day:02d}, 2026 09:{i // 60 % 60:02d}:{i % 60:02d}", "Default organization", "Exchange Online",
+             "Advanced Spam Protection", "Spam/Graymail", "Spam", "Antispam engine", f"u{i % 7}@example.com",
+             "Default Exchange Policy ATP", "Move to Junk Email folder", f"Offer {i}",
+             f'"News"<news{i % 3}@shop.example>', f'"U"<u{i % 7}@example.com>'] for i in range(n)]
+
+
+def test_several_detection_logs_are_merged_without_double_counting(tmp_path):
+    first = list(csv.reader(io.StringIO(_result_csv())))[1:]
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    (tmp_path / "a" / "result.csv").write_text(_rows_csv(first), encoding="utf-8")
+    # the second export overlaps the first by two rows and adds three phishing rows
+    extra = [r[:] for r in first[:2]]
+    for i in range(3):
+        extra.append(["Sep 20, 2026 10:00:0%d" % i, "Default organization", "Exchange Online", "Correlated Intelligence",
+                      "Phishing", "Credential Phishing", "Correlation rule", "user5@example.com",
+                      "Default Exchange Policy ATP", "Quarantine", "Login", f'"X"<x{i}@bad.example>', "user5@example.com"])
+    (tmp_path / "b" / "result.csv").write_text(_rows_csv(extra), encoding="utf-8")
+    hc = HealthCheck(client_name="Acme")
+    cecp_exports.load_exports(hc, tmp_path, {}, {}, say=lambda *_: None)
+    assert hc.metrics["detection_rows"] == len(first) + 3
+    assert hc.metrics["threat_counts"]["Phishing"] == 2 + 3
+
+
+def test_export_cap_reads_more_than(tmp_path):
+    (tmp_path / "result.csv").write_text(_rows_csv(_spam_rows(cecp_exports.EXPORT_CAP)), encoding="utf-8")
+    hc = HealthCheck(client_name="Acme")
+    cecp_exports.load_exports(hc, tmp_path, {}, {}, say=lambda *_: None)
+    m = hc.metrics
+    info = m["threats"]["Spam/Graymail"]
+    assert info.get("more_than")
+    assert cecp_exports.count_sentence("Spam/Graymail", info, m) == \
+        "There were more than 10,000 detections of Spam/Graymail triggered from 01 Sept 2026 to 30 Sept 2026."
+    assert any("export limit" in w for w in hc.warnings)
+    # with the monthly report PDF its (higher) count is used as it is
+    m2 = cecp_exports.detection_metrics(cecp_exports.read_detections(tmp_path / "result.csv"),
+                                        {"threat_counts": {"Spam/Graymail": 23456}}, capped={"Spam/Graymail"})
+    info2 = m2["threats"]["Spam/Graymail"]
+    assert not info2.get("more_than") and info2["rows"] == 10_000
+    assert "a total of 23,456 detections" in cecp_exports.count_sentence("Spam/Graymail", info2, m2)
+
+
+def test_build_reads_every_logs_zip_and_email_reporting_row(tmp_path):
+    ev = tmp_path / "evidence"
+    ev.mkdir()
+    _logs_zip(ev / "logs part 1.zip")
+    with zipfile.ZipFile(ev / "logs part 2.zip", "w") as z:      # same file name inside both zips
+        z.writestr("result.csv", _rows_csv(_spam_rows(4, day=21)))
+    prof = {"client_name": "Acme", "product": "Cloud Email and Collaboration Protection",
+            "quarter": "Q4 2026", "check_date": "2026-10-27", "report_date": "2026-11-18",
+            "prepared_by": "Analyst", "approved_by": "Boss", "account_owner": "Owner",
+            "evidence": {"logs": ["evidence/logs part 1.zip", "evidence/logs part 2.zip"]},
+            "options": {"rules": "cecp", "reader": "none"},
+            "manual_facts": {"cecp.email_reporting": {"value": True, "display": "Enabled"}}}
+    (tmp_path / "profile.yaml").write_text(yaml.safe_dump(prof))
+    hc = build(tmp_path / "profile.yaml")
+    assert hc.metrics["threat_counts"]["Spam/Graymail"] == 5 + 4
+    d = docx.Document(str(next((tmp_path / "output").glob("*Health_Check_Report*.docx"))))
+    rows = [[c.text for c in r.cells] for t in d.tables for r in t.rows]
+    er = next(r for r in rows if r and r[0] == "Email Reporting")
+    assert er[1:3] == ["Enabled", "Enabled"]
+
+
+def test_email_reporting_disabled_asks_for_a_recommendation():
+    rules = load_rules(ROOT / "tmhc/products/cecp/rules.yaml")
+    hc = HealthCheck(client_name="Acme")
+    _fact(hc, "cecp.email_reporting", False, "Disabled")
+    evaluate(hc, rules)
+    assert any(m["key"] == "cecp.email_reporting" for m in hc.metrics.get("missing_recs", []))
+
+
+def test_website_takes_several_logs_zips(site, tmp_path):
+    client, _, inbox = site
+    z1 = _logs_zip(tmp_path / "a.zip").read_bytes()
+    with zipfile.ZipFile(tmp_path / "b.zip", "w") as z:
+        z.writestr("result.csv", _rows_csv(_spam_rows(3)))
+    r = client.post("/new", data={"client_name": "Acme Mail", "product": "Cloud Email and Collaboration Protection"},
+                    files=[("logs_zip", ("logs 1.zip", z1)), ("logs_zip", ("logs 2.zip", (tmp_path / "b.zip").read_bytes()))],
+                    follow_redirects=False)
+    assert r.status_code == 303
+    folder = next((inbox / "Acme Mail").glob("CECP Q* *"))
+    prof = yaml.safe_load((folder / "profile.yaml").read_text())
+    assert prof["evidence"]["logs"] == ["logs 1.zip", "logs 2.zip"]
+    page = client.get(r.headers["location"]).text
+    assert "ok: logs 2.zip opened" in page and "Remove" in page
+    # a third part is added next to them; a plain upload replaces them
+    url = r.headers["location"]
+    client.post(f"{url}/evidence", data={"logs_mode": "add"}, files={"files": ("logs 3.zip", z1)})
+    assert len(yaml.safe_load((folder / "profile.yaml").read_text())["evidence"]["logs"]) == 3
+    client.post(f"{url}/evidence/remove", data={"name": "logs 3.zip"})
+    assert yaml.safe_load((folder / "profile.yaml").read_text())["evidence"]["logs"] == ["logs 1.zip", "logs 2.zip"]
+    client.post(f"{url}/evidence", files={"files": ("new.zip", z1)})
+    assert yaml.safe_load((folder / "profile.yaml").read_text())["evidence"]["logs"] == "new.zip"

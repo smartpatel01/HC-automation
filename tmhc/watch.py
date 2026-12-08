@@ -113,8 +113,10 @@ def find_evidence(folder: Path) -> dict:
     ev = {}
     if docs:
         ev["screenshots_docx"] = max(docs, key=lambda p: p.stat().st_size).name
-    if zips:
-        ev["logs"] = max(zips, key=lambda p: p.stat().st_size).name
+    if len(zips) == 1:
+        ev["logs"] = zips[0].name
+    elif zips:                    # a big month exported in parts: every logs zip is read
+        ev["logs"] = sorted(p.name for p in zips)
     elif pols or csvs:
         ev["logs"] = "."          # exports dropped loose in the folder
     return ev

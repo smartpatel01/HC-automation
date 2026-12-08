@@ -216,6 +216,15 @@ For **Cloud Email and Collaboration Protection (CECP)** the logs zip should hold
 | Detection log export (`result.csv`) | CECP › Detection logs › Export (one month) | the "<threat> Detections" sections and slides: URLs, senders, recipients / affected users, actions |
 | Monthly report PDF (`<Company>'s <Month> Report-YYYYMMDD.pdf`) | CECP › Reports › One-Time / Scheduled report | the *Total Items Scanned* panel (cut straight from the PDF), total scans and the threat counts |
 
+The detection log export stops at **10,000 records** per file (Spam usually
+fills it). The threat counts then come from the monthly report PDF; without
+the PDF a cut-off type reads "There were more than 10,000 detections of ...".
+For complete charts export the month in parts (by date range or threat type)
+and upload **every** logs zip: select several zips on *New report*, or on the
+report page choose *Add as another part of the logs*. All parts are read and
+merged, records exported twice are counted once, and the *Remove* button next
+to a file takes it out again.
+
 CECP screenshots (labels like `Asp exchange`, `Ms sharepoint`, `Va teams`
 help; the service is also recognised from the breadcrumb "ATP Policy for
 <service>"): License, Email account inventory, Service status, and for

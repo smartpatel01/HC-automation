@@ -43,7 +43,8 @@ def check_logs(names: list[str]) -> list[str]:
     """Website: what the uploaded logs zip will give."""
     csvs = [n for n in names if n.lower().endswith(".csv")]
     pdfs = [n for n in names if n.lower().endswith(".pdf")]
-    return [f"ok: detection log found ({Path(csvs[0]).name})" if csvs else
+    found = ", ".join(Path(n).name for n in csvs[:4]) + (" ..." if len(csvs) > 4 else "")
+    return [f"ok: detection log{'s' if len(csvs) > 1 else ''} found ({found})" if csvs else
             "warning: no detection log CSV (result.csv) - the detection charts will be missing",
             f"ok: monthly report PDF found ({Path(pdfs[0]).name[:60]})" if pdfs else
             "note: no monthly report PDF - total items scanned and the scan panel will be missing"]

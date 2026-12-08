@@ -112,6 +112,38 @@ def _unpack_logs(path: Path, password: str) -> tuple[Path, Path | None]:
     return tmp, tmp
 
 
+def log_entries(logs) -> list[str]:
+    """`evidence: logs` is one name (or ".") or a list of names - always a list here."""
+    if not logs:
+        return []
+    return [str(x) for x in logs] if isinstance(logs, (list, tuple)) else [str(logs)]
+
+
+def _unpack_all_logs(base: Path, logs, password: str) -> tuple[Path, Path | None]:
+    """One logs zip as before; several (a big month exported in parts) each unpack into
+    their own subfolder of one folder, so files with the same name do not clash."""
+    names = log_entries(logs)
+    if len(names) == 1:
+        return _unpack_logs(base / names[0], password)
+    root = Path(tempfile.mkdtemp(prefix="tmhc_logs_"))
+    try:
+        for i, name in enumerate(names, 1):
+            src = base / name
+            _require(src, "evidence: logs")
+            dest = root / f"{i:02d}_{Path(name).stem[:60] or 'logs'}"
+            if src.is_dir():
+                shutil.copytree(src, dest, ignore=shutil.ignore_patterns("output", "~$*", ".*"))
+                continue
+            part, tmp = _unpack_logs(src, password)
+            shutil.move(str(part), str(dest))
+            if tmp and tmp.exists():
+                shutil.rmtree(tmp, ignore_errors=True)
+    except BaseException:
+        shutil.rmtree(root, ignore_errors=True)
+        raise
+    return root, root
+
+
 def _load_profile(profile_path: Path) -> tuple[dict, Path, dict, dict]:
     prof = yaml.safe_load(profile_path.read_text(encoding="utf-8")) or {}
     return prof, profile_path.parent, prof.get("options", {}) or {}, prof.get("evidence", {}) or {}
@@ -148,7 +180,7 @@ def _load_exports(hc: HealthCheck, base: Path, ev: dict, opts: dict, say=print,
     if not ev.get("logs"):
         say("no logs/exports configured - every setting will need a screenshot or checklist entry")
         return
-    logs_dir, cleanup = _unpack_logs(base / ev["logs"], str(ev.get("zip_password") or ""))
+    logs_dir, cleanup = _unpack_all_logs(base, ev["logs"], str(ev.get("zip_password") or ""))
     try:
         if keep_dir is not None:             # the presentation needs the event exports afterwards
             shutil.copytree(logs_dir, keep_dir, dirs_exist_ok=True)

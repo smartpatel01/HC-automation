@@ -12,6 +12,7 @@ tables:
     8: cecp.internal_domain
     9: cecp.suspicious_objects
     10: cecp.pwd_guess
+    11: cecp.email_reporting
   # ---- Exchange Online policy
   - 2: exo.target
     3: exo.skip_junk

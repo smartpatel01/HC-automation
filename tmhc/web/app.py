@@ -33,7 +33,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import checklist as cl
 from .. import products
-from ..cli import RECS_FILE, saved_recommendations
+from ..cli import RECS_FILE, log_entries, saved_recommendations
 from ..engine.evaluate import load_rules, rules_for, selected_services, service_choices
 from ..products.cecp.services import chosen_services, service_of, service_tables
 from ..sources import screenshots
@@ -184,20 +184,25 @@ def _check_evidence(folder: Path, zip_password: str, short: str = "SEP") -> list
             notes.append("problem: the screenshots file is not a valid Word .docx")
     else:
         notes.append("note: no screenshots file - only exports will be used")
-    if ev.get("logs") and ev["logs"] != ".":
+    zips = [n for n in log_entries(ev.get("logs")) if n != "."]
+    all_names: list[str] = []
+    for zname in zips:
+        label = zname if len(zips) > 1 else "logs zip"
         try:
-            with zipfile.ZipFile(folder / ev["logs"]) as z:
+            with zipfile.ZipFile(folder / zname) as z:
                 names = z.namelist()
                 enc = [i for i in z.infolist() if i.flag_bits & 0x1]
                 if enc:
                     z.read(enc[0], pwd=zip_password.encode() if zip_password else None)
-            notes.append(f"ok: logs zip opened ({len(names)} files)")
-            check = products.get(short).hook("check_logs")      # products/<product>/plugin.py
-            notes.extend(check(names) if check else [])
+            notes.append(f"ok: {label} opened ({len(names)} files)")
+            all_names += names
         except RuntimeError:
-            notes.append("problem: the logs zip did not open with the server's zip password (Settings)")
+            notes.append(f"problem: {'the ' if len(zips) == 1 else ''}{label} did not open with the server's zip password (Settings)")
         except zipfile.BadZipFile:
-            notes.append("problem: the logs file is not a valid zip")
+            notes.append(f"problem: {zname if len(zips) > 1 else 'the logs file'} is not a valid zip")
+    if all_names:
+        check = products.get(short).hook("check_logs")      # products/<product>/plugin.py
+        notes.extend(check(all_names) if check else [])
     elif not ev.get("logs"):
         notes.append("warning: no logs zip - policy rows and agent counts will be missing")
     return notes
@@ -544,7 +549,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
 
     @app.post("/new")
     async def new_client(request: Request, screenshots_docx: Optional[UploadFile] = File(None),
-                         logs_zip: Optional[UploadFile] = File(None),
+                         logs_zip: list[UploadFile] = File(default=[]),
                          extra: list[UploadFile] = File(default=[])):
         c = cfg()
         form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
@@ -560,7 +565,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         err = _check_builds(form, short) or _check_services(form, short)
         if err:
             return fail(err)
-        uploads = [u for u in [screenshots_docx, logs_zip, *extra] if u is not None and u.filename]
+        uploads = [u for u in [screenshots_docx, *logs_zip, *extra] if u is not None and u.filename]
         if not uploads:
             return fail("Upload at least the screenshots Word file or the logs zip.")
         for u in uploads:
@@ -568,8 +573,11 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                 return fail(f"{u.filename}: only .docx, .zip, .csv, .cmpolicy and .xml files are accepted.")
         if screenshots_docx and screenshots_docx.filename and not screenshots_docx.filename.lower().endswith(".docx"):
             return fail("The screenshots file must be a Word .docx file.")
-        if logs_zip and logs_zip.filename and not logs_zip.filename.lower().endswith(".zip"):
-            return fail("The logs file must be a .zip file.")
+        if any(u.filename and not u.filename.lower().endswith(".zip") for u in logs_zip):
+            return fail("The logs files must be .zip files.")
+        names = [Path(u.filename).name.lower() for u in uploads]
+        if len(set(names)) < len(names):
+            return fail("Two uploaded files have the same name - rename one and upload again.")
 
         client_dir = c["inbox"] / name
         prof_preview = _profile_from_form(form, c, {})
@@ -663,6 +671,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     async def replace_evidence(request: Request, client: str, job: str, files: list[UploadFile] = File(...)):
         c = cfg()
         folder = _job_dir(c, client, job)
+        keep_zips = (await request.form()).get("logs_mode") == "add"      # another part of the logs
         ups = [u for u in files if u.filename]
         for u in ups:
             ext = Path(u.filename).suffix.lower()
@@ -670,15 +679,37 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                 raise HTTPException(400, f"{u.filename}: only .docx, .zip, .csv, .cmpolicy, .xml")
         for u in ups:
             ext = Path(u.filename).suffix.lower()
-            if ext in (".docx", ".zip"):              # one screenshots file and one zip per report
+            if ext == ".docx" or (ext == ".zip" and not keep_zips):   # replaces the old file(s)
                 for old in folder.glob(f"*{ext}"):
-                    if not old.name.startswith("~$"):
+                    if not old.name.startswith(("~$", ".")):
                         old.unlink()
+        for u in ups:
+            ext = Path(u.filename).suffix.lower()
             tmp = folder / f".upload-{secrets.token_hex(4)}{ext}"
             await _save_upload(u, tmp)
             tmp.replace(folder / Path(u.filename).name)
         prof = _read_profile(folder)
         prof.setdefault("evidence", {}).update(find_evidence(folder))
+        _write_profile(folder, prof)
+        notes = _check_evidence(folder, (c.get("defaults") or {}).get("zip_password", ""), product_short(prof))
+        (folder / ".upload_check.json").write_text(json.dumps(notes), encoding="utf-8")
+        _go(folder)
+        return RedirectResponse(_job_url(folder), status_code=303)
+
+    @app.post("/r/{client}/{job}/evidence/remove")
+    async def remove_evidence(request: Request, client: str, job: str):
+        c = cfg()
+        folder = _job_dir(c, client, job)
+        name = Path(str((await request.form()).get("name") or "")).name
+        target = folder / name
+        if not name or name.startswith(".") or Path(name).suffix.lower() not in EVIDENCE_EXT or not target.is_file():
+            raise HTTPException(400, "no such evidence file")
+        target.unlink()
+        prof = _read_profile(folder)
+        evidence = prof.setdefault("evidence", {})
+        evidence.pop("logs", None)
+        evidence.pop("screenshots_docx", None)
+        evidence.update(find_evidence(folder))
         _write_profile(folder, prof)
         notes = _check_evidence(folder, (c.get("defaults") or {}).get("zip_password", ""), product_short(prof))
         (folder / ".upload_check.json").write_text(json.dumps(notes), encoding="utf-8")
