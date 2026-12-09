@@ -81,9 +81,22 @@ def _add(hc: HealthCheck, key: str, value, display: str, like: Fact | None, note
         hc.add_fact(fact)
 
 
+def long_date(text: str) -> str:
+    """"09/12/2026" -> "09 Dec 2026" (anything else unchanged)."""
+    mt = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", (text or "").strip())
+    if not mt:
+        return text
+    import datetime as _dt
+    try:
+        return _dt.date(int(mt[3]), int(mt[2]), int(mt[1])).strftime("%d %b %Y")
+    except ValueError:
+        return text
+
+
 def derive(hc: HealthCheck) -> None:
     f = hc.get
     m = hc.metrics
+    hc.report_date = long_date(hc.report_date)          # cover: "09 Dec 2026", as in the analysts' reports
 
     exp = f("license.expiry")
     entries = license_entries(exp.value) if exp is not None else []
@@ -134,6 +147,8 @@ def derive(hc: HealthCheck) -> None:
              "policies", force=True)
     m["services_list"] = names
     m["services_sentence"] = _join_bold(names)
+    # the DLP finding names the service when only one is protected
+    m["dlp_scope"] = f"for {names[0]}" if len(names) == 1 else "for any of the services"
 
     # ---- global lists ----------------------------------------------------------
     lists = [x for x in (f("cecp.lists.approved_header"), f("cecp.lists.blocked")) if x is not None]
@@ -225,8 +240,9 @@ def derive(hc: HealthCheck) -> None:
 
     # ---- Exchange: modules applied to incoming messages only ---------------------------------
     partial = []
+    # Virtual Analyzer on incoming messages only is fine (sandboxing inbound mail): Info, not a finding
     modules = (("exo.asp", "Advanced Spam Protection"), ("exo.ms", "Malware Scanning"), ("exo.fb", "File Blocking"),
-               ("exo.wrs", "Web Reputation"), ("exo.va", "Virtual Analyzer"))
+               ("exo.wrs", "Web Reputation"))
     for key, label in modules:
         mod, apply = f(key), f(f"{key}.apply")
         on = mod is None or mod.value or key == "exo.ms"          # Malware Scanning has no on/off switch

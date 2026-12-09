@@ -39,7 +39,7 @@ server:
         # website asks for one once and keeps it (inbox/.recommendations.yaml).
         - {component: Email Reporting, recommended: Enabled, key: cecp.email_reporting, check: enabled, pass: info}
         - {component: DLP Policy, recommended: Enable, key: cecp.dlp_any, check: enabled, show: false, gap_rank: 1,
-           gap: "DLP Policy is not configured for any of the services, it is recommended to configure at least one DLP policy with Pass action to monitor activity. And, if needed, create a new Policy with Delete or Quarantine action for specific templates after analyzing logs."}
+           gap: "**DLP Policy** is not configured {m.dlp_scope}, it is recommended to configure at least one DLP policy with Pass action to monitor activity. And, if needed, create a new Policy with Delete or Quarantine action for specific templates after analyzing logs."}
         - {component: API-based protection, recommended: Enable, key: cecp.api_mode, check: enabled, show: false, ask: false,
            gap: "API-based protection policy is not enabled; recommended to enable it. API-based protection offers broader coverage by scanning inbound, outbound, and internal emails with advanced detection features, whereas inline mode provides fewer capabilities."}
 
@@ -101,7 +101,7 @@ policy:
         - {component: Do not scan the Junk Email folder, recommended: Disable, key: exo.skip_junk, check: disabled,
            gap: "Do not scan the Junk Email folder is enabled, recommended to disable it so messages in the Junk Email folder are also scanned."}
         - {component: Apply to, recommended: All Messages, key: exo.apply_all, check: enabled, show: false, ask: false,
-           gap: "{m.exo_incoming_modules} are currently applied only to incoming messages. It is recommended to apply them to all messages to ensure that threats are detected not only from external sources but also from internal and outbound emails, reducing the risk of malware spread and compromised accounts."}
+           gap: "{m.exo_incoming_modules_bold} are currently applied only to **incoming messages.** It is recommended to apply them to **all messages** to detect threats in incoming, internal, and outbound emails, reducing the risk of malware spread and compromised accounts."}
     - heading: Advanced Spam Protection
       only: [exo]
       rows:
@@ -111,7 +111,7 @@ policy:
         - {component: Apply to, recommended: All Messages, key: exo.asp.apply, check: {contains: [All]}, choices: [All Messages, Incoming messages], no_gap_if: exo.apply_multi,
            gap: "Advanced Spam Protection is currently applied only to incoming messages. It is recommended to enable it for all messages to provide consistent spam detection across incoming, outgoing, and internal email traffic."}
         - {component: Detection Level, recommended: Medium, key: exo.asp.level, check: {equals: Medium}, choices: [Low, Medium, High],
-           gap: {low: The Advanced Spam Protection detection level is set to Low. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate., high: "The Advanced Spam Protection detection level is set to High. It is recommended to configure it to Medium for optimal performance, as this provides balanced spam detection and reduces false positives."}}
+           gap: {low: The Advanced Spam Protection detection level is set to Low. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate.}, fail: {high: info, _: concern}}
         - {component: Suspicious Senders, recommended: Enable, key: exo.asp.susp_sender, check: enabled,
            gap: "In Advanced Spam Protection, Suspicious Senders module is not configured. It is recommended to configure by enabling all the checkboxes to check for external senders with suspicious attributes."}
         - {component: Other Unusual Signals, recommended: Enable, key: exo.asp.other_signals, check: enabled,
@@ -150,7 +150,7 @@ policy:
            gap: "In Malware Scanning, ‘Detect active content in other file format’ is disabled, recommended to enable it which detects active content in other attached files in email."}
         - {component: Action, recommended: TrendAI™ recommended action or Custom, key: exo.ms.actions, check: {contains: [Quarantine, Delete, recommended action]}, actions: email_ms}
         - {component: Unscannable / oversize files, recommended: Quarantine, key: exo.ms.unscannable_ok, check: enabled, show: false,
-           gap: "In Malware Scanning action for Unscannable compressed files and Size of the mail attachment exceeds 150 MB are currently configured as Pass. It is recommended to configure it as Quarantine to prevent any threat from reaching users."}
+           gap: "In **Malware Scanning** action for **Unscannable compressed files** and **Size of the mail attachment exceeds 150 MB** are currently configured as **Pass**. It is recommended to configure it as **Quarantine** to prevent any threat from reaching users."}
     - heading: File Blocking
       only: [exo]
       rows:
@@ -190,8 +190,7 @@ policy:
            gap: "Virtual Analyzer is disabled, recommended to enable it to analyze suspicious files and URLs in a sandbox."}
         - {component: Monitor Mode, recommended: Disable, key: exo.va.monitor, check: disabled,
            gap: "Virtual Analyzer is enabled in Monitor Mode, and we recommend disabling it since in Monitor mode Suspicious objects will only be recorded in logs, messages and files will be delivered to end users, and no actions configured will apply."}
-        - {component: Apply to, recommended: All Messages, key: exo.va.apply, check: {contains: [All]}, choices: [All Messages, Incoming messages], no_gap_if: exo.apply_multi,
-           gap: "Virtual Analyzer is currently configured only for incoming messages. It is recommended to configure it for all messages to ensure analysis of outgoing and internal messages as well, enhancing overall email security."}
+        - {component: Apply to, recommended: All Messages, key: exo.va.apply, check: {contains: [All]}, choices: [All Messages, Incoming messages], fail: info}
         - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: exo.va.actions, check: info, actions: ex_va}
         - {component: Low Risk / Unrated action, recommended: Tag Subject, key: exo.va.pass_ok, check: enabled, show: false, ask: false,
            gap: "Virtual Analyzer action for {deployed} is set to Pass. Recommended to configure it as Tag Subject so users are aware of potential risks in emails."}
@@ -270,7 +269,7 @@ policy:
         - {component: Apply to, recommended: All Messages, key: "{p}.asp.apply", check: {contains: [All]}, choices: [All Messages, Incoming messages], only: [gm],
            gap: "Advanced Spam Protection is currently applied only to incoming messages. It is recommended to enable it for all messages to provide consistent spam detection across incoming, outgoing, and internal email traffic."}
         - {component: Detection Level, recommended: Medium, key: "{p}.asp.level", check: {equals: Medium}, choices: [Low, Medium, High], only: [gm, gmi, gmo],
-           gap: {low: The Advanced Spam Protection detection level is set to Low. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate., high: "The Advanced Spam Protection detection level is set to High. It is recommended to configure it to Medium for optimal performance, as this provides balanced spam detection and reduces false positives."}}
+           gap: {low: The Advanced Spam Protection detection level is set to Low. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate.}, fail: {high: info, _: concern}}
         - {component: Display Name Spoofing Detection, recommended: Enable, key: "{p}.asp.dns", check: enabled, only: [gm, gmi],
            gap: "Display Name Spoofing Detection in the Advanced Spam Protection is disabled, and it is recommended to enable the same to check display name for email impersonation attacks."}
         - {component: Retro Scan & Auto Remediate, recommended: Enable, key: '{p}.asp.retro', check: enabled, gap: "Retro Scan & Auto Remediate in the Advanced Spam Protection is disabled, and it is recommended to enable the same to detect previously unidentified or unknown threats by analyzing accumulated email metadata with updated patterns and machine learning.", only: [gm]}
@@ -296,7 +295,7 @@ policy:
         - {component: Collect Suspicious file, recommended: Enable, key: "{p}.ms.collect", check: enabled, only: [gm, gmi, gmo],
            gap: In Malware Scanning Allow Trend Micro to collect suspicious file information to improve its detection capabilities is currently disabled. It is recommended to enable this setting to enhance malware detection accuracy and improve protection against emerging threats.}
         - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.actions", check: {contains: [Quarantine, Delete, recommended action]}, actions: email_ms, only: [gm, gmi, gmo]}
-        - {component: Unscannable / oversize files, recommended: Quarantine, key: '{p}.ms.unscannable_ok', check: enabled, show: false, gap: "In Malware Scanning action for Unscannable compressed files and Size of the mail attachment exceeds 150 MB are currently configured as Pass. It is recommended to configure it as Quarantine to prevent any threat from reaching users.", only: [gm, gmi, gmo]}
+        - {component: Unscannable / oversize files, recommended: Quarantine, key: '{p}.ms.unscannable_ok', check: enabled, show: false, gap: "In **Malware Scanning** action for **Unscannable compressed files** and **Size of the mail attachment exceeds 150 MB** are currently configured as **Pass**. It is recommended to configure it as **Quarantine** to prevent any threat from reaching users.", only: [gm, gmi, gmo]}
         - {component: Actions set to Pass, recommended: Quarantine, key: "{p}.ms.pass_ok", check: enabled, show: false, ask: false, only: [gmo],
            gap: "In Malware Scanning, some detection actions are configured as Pass. It is recommended to configure them as Quarantine, as per organizational requirements, to prevent emails containing malicious content from being sent to external recipients."}
     - heading: File Blocking
@@ -332,8 +331,7 @@ policy:
         - {component: Virtual Analyzer, recommended: Enable, key: '{p}.va', check: enabled, gap: 'Virtual Analyzer is disabled, recommended to enable it to analyze suspicious files and URLs in a sandbox.', only: [gm, gmi, gmo]}
         - {component: Monitor Mode, recommended: Disable, key: "{p}.va.monitor", check: disabled, only: [gm, gmi, gmo],
            gap: "Virtual Analyzer is enabled in Monitor Mode, and we recommend disabling it since in Monitor mode Suspicious objects will only be recorded in logs, messages and files will be delivered to end users, and no actions configured will apply."}
-        - {component: Apply to, recommended: All Messages, key: "{p}.va.apply", check: {contains: [All]}, choices: [All Messages, Incoming messages], only: [gm],
-           gap: "Virtual Analyzer is currently configured only for incoming messages. It is recommended to configure it for all messages to ensure analysis of outgoing and internal messages as well, enhancing overall email security."}
+        - {component: Apply to, recommended: All Messages, key: "{p}.va.apply", check: {contains: [All]}, choices: [All Messages, Incoming messages], only: [gm], fail: info}
         - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: "{p}.va.actions", check: info, actions: gm_va, only: [gm, gmi, gmo]}
         - {component: Low Risk / Unrated action, recommended: Tag Subject, key: '{p}.va.pass_ok', check: enabled, show: false, ask: false, only: [gm, gmi],
            gap: "Virtual Analyzer action for {deployed} is set to Pass. Recommended to configure it as Tag Subject so users are aware of potential risks in emails."}
@@ -357,7 +355,7 @@ policy:
            gap: "Advanced Spam Protection is currently disabled; it is recommended to enable it to detect and prevent outbound spam and malicious email activity, reducing the risk of compromised accounts being used to send unwanted or harmful emails."}
         - {component: Collect Suspicious email, recommended: Enable, key: '{p}.asp.collect', check: enabled}
         - {component: Detection Level, recommended: Medium, key: "{p}.asp.level", check: {equals: Medium}, choices: [Low, Medium, High],
-           gap: {low: The Advanced Spam Protection detection level is set to Low. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate., high: "The Advanced Spam Protection detection level is set to High. It is recommended to configure it to Medium for optimal performance, as this provides balanced spam detection and reduces false positives."}}
+           gap: {low: The Advanced Spam Protection detection level is set to Low. It is recommended to configure it to Medium to strengthen spam detection and improve overall email security while maintaining a balanced false-positive rate.}, fail: {high: info, _: concern}}
         - {component: Display Name Spoofing Detection, recommended: Enable, key: "{p}.asp.dns", check: enabled, only: [exin],
            gap: "Display Name Spoofing Detection in the Advanced Spam Protection is disabled, and it is recommended to enable the same to check display name for email impersonation attacks."}
         - {component: Graymail Detection, recommended: Enable, key: '{p}.asp.graymail', check: enabled, only: [exin],

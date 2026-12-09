@@ -35,7 +35,7 @@ PDF_THREATS = [("Ransomware", "Ransomware"), ("Malicious files", "Malicious file
                ("BEC", "BEC"), ("Anomalies", "Anomalies"), ("Data Loss Prevention", "Data Loss Prevention"),
                ("Scam", "Scam")]
 # detection-log threat types that are not threats in the analysts' counts
-NOT_THREATS = ("unscannable", "suspicious object")
+NOT_THREATS = ("unscannable",)
 
 
 # The console exports at most this many records per detection log file; a file that
@@ -236,8 +236,10 @@ def detection_metrics(rows: list[dict], pdf: dict | None = None, capped: set | f
         m["month_name"] = end.strftime("%B")
     by_type = collections.Counter(r.get("Threat type", "") for r in rows)
     csv_threats = {t: n for t, n in by_type.items() if t and not t.lower().startswith(NOT_THREATS)}
+    # counted from the detection log, as the analysts do (it also has Unusual signal, Active content ...);
+    # the PDF's counts only when no log was provided
     pdf_counts = dict(pdf.get("threat_counts") or {})
-    counts = pdf_counts or csv_threats
+    counts = csv_threats or pdf_counts
     m["threat_counts"] = {t: n for t, n in counts.items() if n}
     m["threats_total"] = sum(m["threat_counts"].values())
     m["total_scans"] = pdf.get("total_scans")
@@ -252,8 +254,8 @@ def detection_metrics(rows: list[dict], pdf: dict | None = None, capped: set | f
         sel = [r for r in rows if r.get("Threat type", "") == ttype]
         actions = collections.Counter(r.get("Action", "") or "Unknown" for r in sel)
         info = {"count": m["threat_counts"][ttype], "rows": len(sel), "actions": _top(actions, 10)}
-        if ttype in capped and ttype not in pdf_counts:
-            info["more_than"] = True        # the export was cut off and no PDF count: "more than N"
+        if ttype in capped:
+            info["more_than"] = True        # the export was cut off: "There were more than 10,000 ..."
         if ttype == "Malicious URLs":
             urls = collections.Counter(defang(re.sub(r"^[^:]{0,40}:\s*", "", r.get("Security risk / Anomaly name", "")))
                                        for r in sel)
@@ -316,11 +318,11 @@ def action_lines(ttype: str, info: dict) -> list[str]:
                     "URLs are blocked or quarantined as per the configured policy actions."]
         return ["All the detections have been Passed.", PASS_REVIEW]
     if len(acts) == 1:                                        # one action, not Pass
-        word = acts[0].replace("Move to Junk Email folder", "Move to Junk Email Folder")
-        done = word.lower() in ("quarantine", "delete")
-        return [f"All the detections have been {word}" + ("; no further action required." if done else ".")]
+        word = _ACTION_WORD.get(acts[0].lower(), acts[0])
+        done = acts[0].lower() in ("quarantine", "delete")
+        return [f"All the detections have been **{word}**" + ("; no further action is required." if done else ".")]
     if not passes:                                            # several actions, none Pass
-        words = [_ACTION_WORD.get(a.lower(), a) for a in acts]
+        words = [f"**{_ACTION_WORD.get(a.lower(), a)}**" for a in acts]
         return [f"All the detections have been {' and '.join(words)}."]
     # some passed: "Move to Junk Email Folder and Pass" (spam) / "Quarantined and Passed"
     if low.startswith("spam"):
@@ -341,17 +343,18 @@ def action_sentence(ttype: str, info: dict) -> str:
 
 
 def count_sentence(ttype: str, info: dict, m: dict, short: bool = False) -> str:
+    """"There was a total of **651** detections of **Phishing** were detected from ..." (** = bold)."""
     n = info["count"]
     frm = m.get("period_from_short" if short else "period_from", "")
     to = m.get("period_to_short" if short else "period_to", "")
     low = ttype.lower()
     verb = "were detected" if low == "phishing" else "detected" if low == "malicious urls" else "triggered"
     if info.get("more_than"):          # the log export stops at 10,000 records
-        return f"There were more than {n:,} detections of {ttype} {verb.replace('were ', '')} from {frm} to {to}."
+        return (f"There were more than **{n:,}** detections of **{ttype}** {verb.replace('were ', '')} "
+                f"from {frm} to {to}.")
     if n == 1:
-        return f"There was only 1 detection of {ttype} detected from {frm} to {to}."
-    return f"There was a total of {n:,} detections of {ttype} {verb} from {frm} to {to}."
-
+        return f"There was only **1** detection of **{ttype}** detected from {frm} to {to}."
+    return f"There was a total of **{n:,}** detections of **{ttype}** {verb} from {frm} to {to}."
 
 
 def load_exports(hc: HealthCheck, logs_dir: Path, prof: dict, opts: dict, say=print) -> None:
@@ -364,13 +367,7 @@ def load_exports(hc: HealthCheck, logs_dir: Path, prof: dict, opts: dict, say=pr
             say(f"monthly report: {pdf.name} ({pdf_info.get('total_scans', '?')} items scanned)")
         except Exception as exc:                       # an unreadable PDF must not stop the report
             hc.warnings.append(f"{pdf.name}: not read ({exc})")
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                png = render_total_panel(pdf, Path(tmp) / "panel.png")
-                if png:
-                    hc.metrics["_total_panel_png"] = png.read_bytes()
-        except Exception as exc:
-            hc.warnings.append(f"Total Items Scanned panel not cut from the PDF: {exc}")
+        # (the PDF's Total Items Scanned panel is no longer pasted in: the analysts leave it out)
     else:
         hc.warnings.append("No monthly report PDF in the logs - total items scanned is taken from the "
                            "detection log only")
@@ -381,12 +378,12 @@ def load_exports(hc: HealthCheck, logs_dir: Path, prof: dict, opts: dict, say=pr
         parts.append(part)
         say(f"detection log: {log.relative_to(logs_dir)} ({len(part):,} rows)")
         if len(part) >= EXPORT_CAP:
-            capped |= {r.get("Threat type", "") for r in part}
+            # the type that filled the export (Spam/Graymail) is the one cut off
+            top = collections.Counter(r.get("Threat type", "") for r in part).most_common(1)
+            capped |= {top[0][0]} if top else set()
             hc.warnings.append(
                 f"{log.name}: {len(part):,} rows - the console's export limit, so detections are cut off. "
-                + ("Counts come from the monthly report PDF; " if pdf_info.get("threat_counts") else
-                   "Without the monthly report PDF the counts read 'more than ...'; ")
-                + "for complete charts export the month in parts (by date range or threat type) and "
+                + "The report reads 'There were more than ...'; for complete charts export the month in parts (by date range or threat type) and "
                   "upload every logs zip.")
     rows = merge_detections(parts)
     if len(logs) > 1:

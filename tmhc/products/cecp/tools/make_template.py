@@ -105,7 +105,7 @@ def post_process(src: Path, tmpl: Path) -> None:
     i_tot = idx(lambda t: t.startswith("The total number of Items scanned"))
     if i_tot is not None:
         _set_text(paras[i_tot], "The total number of Items scanned (Files/Chats/Records/Emails) in the "
-                                "{{m.month_abbr}} Month is {{m.total_scans_text}}.")
+                                "{{m.month_abbr}} Month was {{m.total_scans_text}}.")
     i_top = idx(lambda t: t.startswith("Top Detections by"))
     i_end = idx(lambda t: t == "Trend Vision One", (i_top or 0))
     if i_top is not None and i_end is not None:

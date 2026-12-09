@@ -2,6 +2,8 @@
 service tables kept for the client, and the detection charts."""
 from __future__ import annotations
 
+import re
+
 import copy
 
 from docx.oxml.ns import qn
@@ -157,18 +159,22 @@ def findings(hc: HealthCheck) -> list[str]:
     if m.get("services_sentence"):
         verb = "are" if len(m.get("services_list") or []) > 1 else "is"
         out.append(f"{m['services_sentence']} {verb} configured in TrendAI Cloud Email and Collaboration Protection.")
-    dlp = f("cecp.dlp_any")
-    if dlp is not None and not dlp.value:
-        out.append("DLP Policies are disabled for all of the services.")
-    out.extend(x for x in hc.summaries if x not in out)
     blocks: list[tuple[Gap, list[Gap]]] = []
     for g in hc.gaps_policy:
         if g.heading:
             blocks.append((g, []))
         elif blocks:
             blocks[-1][1].append(g)
+    dlp = f("cecp.dlp_any")
+    dlp_off = dlp is not None and not dlp.value
+    dlp_under = dlp_off and len(blocks) == 1 and len(m.get("services_list") or []) <= 1
+    if dlp_off and not dlp_under:
+        out.append("DLP Policies are disabled for all of the services.")
+    out.extend(x for x in hc.summaries if x not in out)
     for head, gaps in blocks:
         subs = _cecp_subs(gaps, m)
+        if dlp_under:
+            subs.append("DLP Policy is disabled.")
         if not subs:
             continue
         title = head.text.rstrip(" :")
@@ -185,7 +191,7 @@ CHART_WIDTH = Emu(3852000)          # the analysts' chart size
 THREAT_ORDER = ["Ransomware", "Malicious files", "Malicious URLs", "Phishing", "Spam/Graymail", "BEC",
                 "Scam", "Anomalies", "Data Loss Prevention"]
 # in the overall chart, but no section of their own (as in the analysts' reports)
-NO_SECTION = ("active content", "blocked object", "anomal")
+NO_SECTION = ("active content", "blocked object", "anomal", "unusual signal", "suspicious object")
 
 
 def section_order(threats: dict) -> list[str]:
@@ -197,27 +203,37 @@ def _titled(base: str, items: list) -> str:
     return f"Top {len(items)} {base}" if len(items) >= 8 else base
 
 
+GAP_HEADER = "Gap Description and Remediation"
+
+
+def single_policy_gaps(gaps: list[Gap]) -> tuple[str | None, list[Gap]]:
+    """With one policy reviewed the analysts name it in the gap table's header
+    ("Gap Description and Remediation: In <policy>:") instead of a sub-heading row."""
+    heads = [g for g in gaps if g.heading]
+    if len(heads) != 1:
+        return None, gaps
+    text = heads[0].text.strip().rstrip(":").strip()
+    mt = re.match(r"^In (?:.+?) [-\u2013] (.+)$", text)
+    label = f"In {mt[1].strip()}:" if mt else (text if text.startswith("In ") else f"In {text}") + ":"
+    return label, [g for g in gaps if not g.heading]
+
+
+def threat_chart_title(m: dict) -> str:
+    return f"Threat Detection in {m.get('month_name', '')}".strip()
+
+
 def threat_charts(ttype: str, info: dict) -> list[tuple[str, list, bool]]:
     """(title, items, vertical) for each chart of a threat block, as in the analysts' reports:
-    horizontal bars of the top URLs / senders / recipients, then the "Action" pie."""
+    top senders and recipients as horizontal bars, then the "Action" pie."""
     charts: list[tuple[str, list, bool]] = []
     low = ttype.lower()
-    senders, recips, users = info.get("senders") or [], info.get("recipients") or [], info.get("users") or []
-    if low == "malicious urls" and info.get("urls"):
-        urls = info["urls"]
-        charts.append(("Top %d URL in Malicious URLs" % len(urls) if len(urls) >= 8 else
-                       "URLs detected in Malicious URLs", urls, False))
-    elif low in ("malicious files", "ransomware"):
+    senders, recips = info.get("senders") or [], info.get("recipients") or []
+    if low in ("malicious files", "ransomware"):
         if senders:
             charts.append((f"Sender/Scan Source in {ttype}", senders, False))
         if recips:
             charts.append((f"Recipient/Source in {ttype}", recips, False))
-    elif low == "phishing":
-        if senders:
-            charts.append((_titled(f"Sender in {ttype}", senders), senders, False))
-        if users:
-            charts.append((_titled(f"Affected User in {ttype}", users), users, False))
-    else:                                       # Spam/Graymail, BEC, Scam ...
+    else:                                       # Malicious URLs, Phishing, Spam/Graymail, BEC, Scam ...
         if senders:
             charts.append((_titled(f"Sender in {ttype}", senders), senders, False))
         if recips:
@@ -240,12 +256,9 @@ def fill_detections(doc, hc: HealthCheck) -> None:
     from . import exports as cecp_exports
 
     m = hc.metrics
-    panel = m.get("_total_panel_png")
-    if panel:
-        _replace_picture_after(doc, "The total number of Items scanned", panel)
     counts = sorted((m.get("threat_counts") or {}).items(), key=lambda kv: -kv[1])
     if counts:
-        png = dark_bar_png(f"Threat Detected In {m.get('month_name', '')}".strip(), counts)
+        png = dark_bar_png(threat_chart_title(m), counts)
         if png:
             _replace_picture_after(doc, "Over-all Threat Detection summary", png)
 

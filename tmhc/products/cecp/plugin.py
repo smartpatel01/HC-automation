@@ -11,8 +11,11 @@ from pathlib import Path
 from . import derive as _derive
 from .deck import build_deck  # noqa: F401  - Product Efficacy slides
 from .exports import load_exports  # noqa: F401  - detection log, monthly report PDF
-from .report import drop_unselected_services, fill_detections, findings  # noqa: F401
+from .report import GAP_HEADER, drop_unselected_services, fill_detections, findings, single_policy_gaps  # noqa: F401
 from ...render.docx_report import fill_gap_table
+from docx.oxml.ns import qn
+
+from ...render.docx_utils import find_table_with
 
 __all__ = ["build_deck", "check_logs", "derive", "fill_gaps", "findings", "load_exports", "prepare_report", "report_mapping"]
 
@@ -30,7 +33,15 @@ def prepare_report(doc, hc) -> None:
 
 def fill_gaps(doc, hc) -> None:
     """One gap table: global gaps, then per policy - and the detection charts."""
-    fill_gap_table(doc, "{{SERVER_GAPS}}", hc.gaps_server + hc.gaps_policy)
+    label, gaps = single_policy_gaps(hc.gaps_server + hc.gaps_policy)
+    if label:
+        table = find_table_with(doc, "{{SERVER_GAPS}}")
+        if table is not None:
+            for t in table.rows[0].cells[-1]._tc.iter(qn("w:t")):
+                if GAP_HEADER in (t.text or ""):
+                    t.text = t.text.replace(GAP_HEADER, f"{GAP_HEADER}: {label}", 1)
+                    break
+    fill_gap_table(doc, "{{SERVER_GAPS}}", gaps)
     fill_detections(doc, hc)
 
 

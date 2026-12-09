@@ -235,7 +235,11 @@ class _Builder:
             if result is True:
                 status = _status(rule.get("pass"), Status.GOOD)
             elif result is False:
-                status = _status(rule.get("fail"), Status.CONCERN)
+                fail = rule.get("fail")
+                if isinstance(fail, dict):          # status per answer: {high: info, _: concern}
+                    low = {str(k).lower(): v for k, v in fail.items()}
+                    fail = low.get(deployed.strip().lower(), low.get("_"))
+                status = _status(fail, Status.CONCERN)
             else:
                 status = Status.INFO
 

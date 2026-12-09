@@ -9,9 +9,16 @@ from pptx.oxml.ns import qn
 
 from tmhc.models import HealthCheck
 from tmhc.render.pptx_report import (
-    Deck, _cell_text, _fill_para, _gap_cost, _paginate, _replace_picture, _table_rows, _text, _title, _title_slide,
-    bar_chart, pie_chart
+    Deck, _cell_text, _fill_para, _gap_cost, _paginate, _replace_picture, _shape, _table_rows, _text, _title,
+    _title_slide, bar_chart, pie_chart
 )
+
+
+def _centre(slide, name: str, deck: Deck) -> None:
+    """Move a picture placeholder to the middle of the slide."""
+    sh = _shape(slide, name)
+    if sh is not None:
+        sh.left = int((deck.prs.slide_width - sh.width) / 2)
 
 
 def _exec_slide_levels(deck: Deck, label: str, findings: list[str]) -> None:
@@ -56,9 +63,13 @@ def _chart(slide, placeholder: str, title: str, items, vertical) -> None:
 def _grouped_findings_slides(deck: Deck, gaps) -> None:
     """One table: gap rows with sub-heading rows; a heading is repeated when its
     gaps continue on the next slide."""
+    from .report import GAP_HEADER, single_policy_gaps
+    label, gaps = single_policy_gaps(list(gaps))
     items = [("heading" if g.heading else "findings", g.text) for g in gaps]
     if not items:
         return
+    if label:                                     # one policy: named once, on top
+        items.insert(0, ("heading", f"{GAP_HEADER}: {label}"))
     pages = _paginate(items, 20, lambda it: 1 if it[0] == "heading" else _gap_cost(it[1]))
     for i in range(len(pages) - 1):               # never end a slide with a lone sub-heading
         while pages[i] and pages[i][-1][0] == "heading":
@@ -81,7 +92,7 @@ def build_deck(deck: Deck, hc: HealthCheck, logs: Optional[Path], product: str) 
     from . import exports as cecp_exports
     from .report import section_order
     from .report import findings as cecp_findings
-    from .report import threat_charts
+    from .report import threat_chart_title, threat_charts
     m = hc.metrics
     _title_slide(deck, product)
     if "static" in deck.protos:
@@ -90,29 +101,27 @@ def build_deck(deck: Deck, hc: HealthCheck, logs: Optional[Path], product: str) 
 
     s = deck.new("totals")
     _title(s, "Total Scans and Detections")
-    if m.get("_total_panel_png"):
-        _picture_at(s, "CHART_1", m["_total_panel_png"])
-    else:
-        _replace_picture(s, "CHART_1")
+    # only the overall threat chart, centred (the analysts leave the PDF's scan panel out)
+    _replace_picture(s, "CHART_1")
     counts = sorted((m.get("threat_counts") or {}).items(), key=lambda kv: -kv[1])
     if counts:
-        bar_chart(s, "CHART_2", f"Threat Detected in {m.get('month_name', '')}".strip(), counts)
+        _centre(s, "CHART_2", deck)
+        bar_chart(s, "CHART_2", threat_chart_title(m), counts)
     else:
         _replace_picture(s, "CHART_2")
     lines = []
     if m.get("period_from"):
         lines.append(f"We collected logs from {m['period_from']} to {m['period_to']}.")
     if m.get("total_scans"):
-        lines.append(f"The total number of Items scanned (Files/Chats/Records/Emails) in the {m.get('month_abbr', '')} "
-                     f"Month was **{m['total_scans_text']}** and  **{m.get('threats_total', 0)}** threats were detected.")
+        lines.append(f"The total number of Items scanned (Files/Chats/Records/Emails) in the "
+                     f"**{m.get('month_abbr', '')}** Month was **{m['total_scans_text']}**.")
     _text(s, lines or ["No detection logs were provided."])
 
     threats = m.get("threats") or {}
     for ttype in section_order(threats):
         info = threats[ttype]
         charts = threat_charts(ttype, info)
-        count = cecp_exports.count_sentence(ttype, info, m, short=True).replace(
-            f" {ttype} ", f" **{ttype}** ", 1)
+        count = cecp_exports.count_sentence(ttype, info, m)
         action = cecp_exports.action_sentence(ttype, info)
         if not charts:
             continue

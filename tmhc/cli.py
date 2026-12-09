@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import re
 import shutil
 import sys
 import tempfile
@@ -110,6 +111,18 @@ def _unpack_logs(path: Path, password: str) -> tuple[Path, Path | None]:
             raise SystemExit(f"\nCannot open {path.name}: {exc}\n  check `evidence: zip_password` "
                              "in profile.yaml") from None
     return tmp, tmp
+
+
+def output_stems(client: str, short: str, when: dt.date) -> tuple[str, str]:
+    """File names of the report and the deck. CECP as the analysts name it:
+    "<Full Client Name>_CECP_CAS_-_Health_Check_Report_Nov_2026"; others "<First>_<SHORT>_..."."""
+    month = when.strftime("%b_%Y")
+    if short == "CECP":
+        name = re.sub(r"[^\w.-]+", "_", (client or "Client").strip()).strip("_.") or "Client"
+        return (f"{name}_CECP_CAS_-_Health_Check_Report_{month}",
+                f"{name}_CECP_CAS_Product_Efficacy_Report_{month}")
+    first = client.split()[0] if client else "Client"
+    return (f"{first}_{short}_Health_Check_Report_{month}", f"{first}_{short}_Product_Efficacy_Report_{month}")
 
 
 def log_entries(logs) -> list[str]:
@@ -309,8 +322,7 @@ def build(profile_path: Path, out_dir: Path | None = None, offline: bool = False
         derive(hc, rules)
     tick(76, "Checking settings against Trend Micro recommendations")
     evaluate(hc, rules)
-    first = hc.client_name.split()[0] if hc.client_name else "Client"
-    stem = f"{first}_{short}_Health_Check_Report_{report.strftime('%b_%Y')}"
+    stem, deck_stem = output_stems(hc.client_name, short, report)
     product = prof.get("product") or (rules.get("meta") or {}).get("product", "Standard Endpoint Protection")
     tick(80, "Writing the Word report")
     docx_out = render(hc, out_dir / f"{stem}.docx", template or get_product(short).report_template,
@@ -321,7 +333,7 @@ def build(profile_path: Path, out_dir: Path | None = None, offline: bool = False
         tick(90, "Building the presentation")
         try:
             from .render.pptx_report import render_presentation
-            ppt_out = render_presentation(hc, out_dir / f"{stem.replace('Health_Check_Report', 'Product_Efficacy_Report')}.pptx",
+            ppt_out = render_presentation(hc, out_dir / f"{deck_stem}.pptx",
                                           short=short, logs_dir=logs_copy if logs_copy.exists() else None,
                                           product=product)
             say(f"presentation: {ppt_out}")

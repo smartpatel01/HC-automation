@@ -45,6 +45,11 @@ def _result_csv() -> str:
     return buf.getvalue()
 
 
+def _plain(text: str) -> str:
+    """Report text without the ** bold markers."""
+    return text.replace("**", "")
+
+
 def _logs_zip(path: Path) -> Path:
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("result.csv", "﻿" + _result_csv())
@@ -60,11 +65,11 @@ def test_detection_metrics_and_sentences(tmp_path):
     assert m["period_from"] == "01 Sept 2026" and m["period_to"] == "30 Sept 2026"
     ph = m["threats"]["Phishing"]
     assert ph["senders"][0] == ("Blank (OneDrive Detection)", 1) or ("Blank (OneDrive Detection)", 1) in ph["senders"]
-    assert cecp_exports.count_sentence("Malicious URLs", m["threats"]["Malicious URLs"], m) == \
+    assert _plain(cecp_exports.count_sentence("Malicious URLs", m["threats"]["Malicious URLs"], m)) == \
         "There was only 1 detection of Malicious URLs detected from 01 Sept 2026 to 30 Sept 2026."
-    assert cecp_exports.action_sentence("Spam/Graymail", m["threats"]["Spam/Graymail"]) == \
+    assert _plain(cecp_exports.action_sentence("Spam/Graymail", m["threats"]["Spam/Graymail"])) == \
         "All the detections have been Move to Junk Email Folder."
-    assert "currently being passed" in cecp_exports.action_sentence("Phishing", ph)
+    assert "currently being passed" in _plain(cecp_exports.action_sentence("Phishing", ph))
 
 
 def test_report_pdf_totals(monkeypatch):
@@ -125,13 +130,13 @@ def test_gaps_grouped_exchange_then_collaboration():
     assert hc.get("spo.va.monitor").display == "Enabled"                  # monitor-only policy
     evaluate(hc, load_rules("cecp"))
     srv = [g.text for g in hc.gaps_server]
-    assert srv and srv[0].startswith("DLP Policy is not configured")
+    assert srv and _plain(srv[0]).startswith("DLP Policy is not configured")
     texts = [(g.heading, g.text) for g in hc.gaps_policy]
     heads = [t for h, t in texts if h]
     assert heads[0] == "In Exchange Online - Default Exchange Policy ATP:"
     assert heads[1].startswith("In Default SharePoint Online Policy ATP (Monitor Only), Default OneDrive")
     assert heads[2] == "In Default Microsoft Teams Policy ATP (Monitor Only):"
-    body = [t for h, t in texts if not h]
+    body = [_plain(t) for h, t in texts if not h]
     assert body[0].startswith("Advanced Spam Protection and Web Reputation are currently applied only")
     from tmhc.products.cecp.report import findings as cecp_findings
     lines = cecp_findings(hc)
@@ -153,8 +158,8 @@ def test_cecp_end_to_end_word_and_presentation(tmp_path):
     (tmp_path / "profile.yaml").write_text(yaml.safe_dump(prof))
     hc = build(tmp_path / "profile.yaml")
     out = tmp_path / "output"
-    report = out / "Acme_CECP_Health_Check_Report_Nov_2026.docx"
-    deck = out / "Acme_CECP_Product_Efficacy_Report_Nov_2026.pptx"
+    report = out / "Acme_Industries_Private_Limited_CECP_CAS_-_Health_Check_Report_Nov_2026.docx"
+    deck = out / "Acme_Industries_Private_Limited_CECP_CAS_Product_Efficacy_Report_Nov_2026.pptx"
     assert report.exists() and deck.exists(), hc.warnings
     d = docx.Document(str(report))
     text = "\n".join(p.text for p in d.paragraphs)
@@ -354,7 +359,7 @@ def test_report_has_only_the_selected_service_tables(tmp_path):
             "manual_facts": {"gm.name": "Corp Gmail Policy", "gm.fb": {"value": False, "display": "Disabled"}}}
     (tmp_path / "profile.yaml").write_text(yaml.safe_dump(prof))
     hc = build(tmp_path / "profile.yaml")
-    d = docx.Document(str(tmp_path / "output" / "Acme_CECP_Health_Check_Report_Nov_2026.docx"))
+    d = docx.Document(str(tmp_path / "output" / "Acme_Industries_Private_Limited_CECP_CAS_-_Health_Check_Report_Nov_2026.docx"))
     heads = [p.text for p in d.paragraphs if p.style.name.startswith("TM") and "Polic" in p.text]
     assert any(h.startswith("Exchange Online Policy ATP:") for h in heads)
     assert "Gmail Policy ATP: Corp Gmail Policy" in heads
@@ -531,20 +536,27 @@ def test_apply_to_incoming_messages():
     two = _exo_hc({**on, "exo.asp.apply": ("Incoming messages", "Incoming messages"),
                    "exo.fb.apply": ("Incoming messages", "Incoming messages"),
                    "exo.va.apply": ("Incoming messages", "Incoming messages")})
-    texts = [g.text for g in two.gaps_policy if not g.heading]
-    assert ("Advanced Spam Protection, File Blocking and Virtual Analyzer are currently applied only to incoming "
-            "messages. It is recommended to apply them to all messages") in " ".join(texts)
+    texts = [_plain(g.text) for g in two.gaps_policy if not g.heading]
+    # Virtual Analyzer on incoming messages only is Info and not part of the finding
+    assert ("Advanced Spam Protection and File Blocking are currently applied only to incoming "
+            "messages. It is recommended to apply them to all messages to detect threats") in " ".join(texts)
+    rows = {r.key: r for r in two.rows_policy if r.key}
+    assert rows["exo.va.apply"].status.value == "info"
     assert not any(t.startswith(("Advanced Spam Protection is currently applied", "File blocking is currently"))
                    for t in texts)                                    # one combined finding
 
 
 def test_level_and_action_findings():
-    hc = _exo_hc({"exo.asp": (True, "Enabled"), "exo.asp.level": ("High", "High"),
+    hc = _exo_hc({"exo.asp": (True, "Enabled"), "exo.asp.level": ("Low", "Low"),
                   "exo.asp.actions": ("x", "Spam: Move to Junk Email folder\nGraymail: Pass\nUnusual signal: Pass")})
     rows = {r.key: r for r in hc.rows_policy if r.key}
     assert rows["exo.asp.level"].status.value == "concern" and rows["exo.asp.actions"].status.value == "concern"
     texts = [g.text for g in hc.gaps_policy if not g.heading]
-    assert any(t.startswith("The Advanced Spam Protection detection level is set to High") for t in texts)
+    assert any(t.startswith("The Advanced Spam Protection detection level is set to Low") for t in texts)
+    high = _exo_hc({"exo.asp": (True, "Enabled"), "exo.asp.level": ("High", "High")})
+    row = next(r for r in high.rows_policy if r.key == "exo.asp.level")
+    assert row.status.value == "info"                                  # High: Info, no gap
+    assert not any("detection level" in g.text for g in high.gaps_policy)
     assert any(t.startswith("Graymail and Unusual Signal actions in Advanced Spam Protection are configured as Pass")
                for t in texts)
 
@@ -618,15 +630,17 @@ def test_export_cap_reads_more_than(tmp_path):
     m = hc.metrics
     info = m["threats"]["Spam/Graymail"]
     assert info.get("more_than")
-    assert cecp_exports.count_sentence("Spam/Graymail", info, m) == \
+    assert _plain(cecp_exports.count_sentence("Spam/Graymail", info, m)) == \
         "There were more than 10,000 detections of Spam/Graymail triggered from 01 Sept 2026 to 30 Sept 2026."
     assert any("export limit" in w for w in hc.warnings)
-    # with the monthly report PDF its (higher) count is used as it is
+    # the counts come from the detection log as the analysts count them, even with the PDF
     m2 = cecp_exports.detection_metrics(cecp_exports.read_detections(tmp_path / "result.csv"),
-                                        {"threat_counts": {"Spam/Graymail": 23456}}, capped={"Spam/Graymail"})
+                                        {"threat_counts": {"Spam/Graymail": 23456, "BEC": 1}},
+                                        capped={"Spam/Graymail"})
     info2 = m2["threats"]["Spam/Graymail"]
-    assert not info2.get("more_than") and info2["rows"] == 10_000
-    assert "a total of 23,456 detections" in cecp_exports.count_sentence("Spam/Graymail", info2, m2)
+    assert info2.get("more_than") and m2["threat_counts"] == {"Spam/Graymail": 10_000}
+    assert "more than **10,000** detections of **Spam/Graymail**" in cecp_exports.count_sentence(
+        "Spam/Graymail", info2, m2)
 
 
 def test_build_reads_every_logs_zip_and_email_reporting_row(tmp_path):
@@ -680,3 +694,59 @@ def test_website_takes_several_logs_zips(site, tmp_path):
     assert yaml.safe_load((folder / "profile.yaml").read_text())["evidence"]["logs"] == ["logs 1.zip", "logs 2.zip"]
     client.post(f"{url}/evidence", files={"files": ("new.zip", z1)})
     assert yaml.safe_load((folder / "profile.yaml").read_text())["evidence"]["logs"] == "new.zip"
+
+
+def test_learned_from_the_analysts_final_report(tmp_path):
+    """Exchange-only report as the analysts finish it: policy named in the gap table's
+    header, DLP under the policy in the summary, counts from the detection log, no
+    sections for summary-only types, bold numbers, cover date "18 Nov 2026"."""
+    ev = tmp_path / "evidence"
+    ev.mkdir()
+    rows = _spam_rows(5)
+    for ttype, n in (("Unusual signal", 4), ("Suspicious objects", 2), ("Malicious URLs", 3)):
+        for i in range(n):
+            r = _spam_rows(1)[0][:]
+            r[4], r[5], r[9] = ttype, ttype, "Quarantine"
+            r[2] = f"Sep 1{i}, 2026 10:00:00"
+            rows.append(r)
+    with zipfile.ZipFile(ev / "logs.zip", "w") as z:
+        z.writestr("result.csv", _rows_csv(rows))
+    F = lambda v, d: {"value": v, "display": d}                       # noqa: E731
+    prof = {"client_name": "Acme Mail Limited", "product": "Cloud Email and Collaboration Protection",
+            "quarter": "Q4 2026", "check_date": "2026-10-27", "report_date": "2026-11-18",
+            "prepared_by": "Analyst", "approved_by": "Boss", "account_owner": "Owner",
+            "evidence": {"logs": "evidence/logs.zip"},
+            "options": {"rules": "cecp", "reader": "none", "scopes": ["exo"], "fill": "manual"},
+            "manual_facts": {"cecp.svc.exo": F(True, "Configured"), "cecp.dlp.exo": F(False, "Disabled"),
+                             "exo.name": "Acme O365", "exo.asp": F(True, "Enabled"),
+                             "exo.asp.apply": F("Incoming", "Incoming Messages"),
+                             "exo.asp.level": F("High", "High"), "exo.wrs": F(True, "Enabled"),
+                             "exo.wrs.apply": F("Incoming", "Incoming Messages"), "exo.va": F(True, "Enabled"),
+                             "exo.va.apply": F("Incoming", "Incoming Messages")}}
+    (tmp_path / "profile.yaml").write_text(yaml.safe_dump(prof))
+    hc = build(tmp_path / "profile.yaml")
+    assert hc.metrics["threat_counts"] == {"Spam/Graymail": 5, "Unusual signal": 4, "Malicious URLs": 3,
+                                           "Suspicious objects": 2}
+    out = tmp_path / "output"
+    d = docx.Document(str(out / "Acme_Mail_Limited_CECP_CAS_-_Health_Check_Report_Nov_2026.docx"))
+    assert (out / "Acme_Mail_Limited_CECP_CAS_Product_Efficacy_Report_Nov_2026.pptx").exists()
+    paras = [p.text for p in d.paragraphs]
+    assert any("Date: 18 Nov 2026" in t for t in paras)
+    heads = [p.text for p in d.paragraphs if p.style.name.startswith("TM H")]
+    assert "Malicious URLs Detections" in heads and "Spam/Graymail Detections" in heads
+    assert not any(h.startswith(("Unusual signal", "Suspicious objects")) for h in heads)
+    sent = next(p for p in d.paragraphs if p.text.startswith("There was a total of 3 detections of Malicious URLs"))
+    assert [r.text for r in sent.runs if r.bold] == ["3", "Malicious URLs"]
+    assert any(p.text == "All the detections have been Quarantined; no further action is required." for p in d.paragraphs)
+    gap = find_table_with_text(d, "Gap Description and Remediation")
+    assert gap.rows[0].cells[-1].text.strip() == "Gap Description and Remediation: In Acme O365:"
+    body = [r.cells[-1].text for r in gap.rows[1:]]
+    assert body[0].startswith("DLP Policy is not configured for Exchange Online")
+    assert body[1].startswith("Advanced Spam Protection and Web Reputation are currently applied only to incoming")
+    assert not any("detection level" in t or t.startswith("In ") and t.endswith(":") for t in body)
+    summary = find_table_with_text(d, "Findings").rows[1].cells[-1].text
+    assert "DLP Policies are disabled" not in summary and summary.rstrip().endswith("DLP Policy is disabled.")
+
+
+def find_table_with_text(d, text):
+    return next(t for t in d.tables if any(text in c.text for c in t.rows[0].cells))
