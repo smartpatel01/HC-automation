@@ -148,6 +148,8 @@ def post_process(src: Path, tmpl: Path) -> None:
         label = _ptext(prev) if prev is not None else ""
         if label.startswith(("The total number of Items scanned", "Over-all Threat Detection")):
             part._blob = blank
+    from tmhc.render.docx_utils import drop_unused_media
+    drop_unused_media(doc)              # charts of the removed blocks
     doc.save(str(tmpl))
 
 

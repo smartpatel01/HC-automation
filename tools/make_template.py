@@ -141,6 +141,11 @@ def build(src: Path, dst: Path, replacements: dict[str, str], row_map: dict | No
     for k, n in hits.items():
         print(f"  replaced {n:2d} x {k!r}")
 
+    from tmhc.render.docx_utils import drop_unused_media
+    dropped = drop_unused_media(doc)
+    if dropped:
+        print(f"  dropped {dropped} unused pictures")
+
     cp = doc.core_properties
     cp.title, cp.subject, cp.author, cp.last_modified_by = (
         "Technical Health Check Report", "", "", "")

@@ -195,3 +195,18 @@ def enable_update_fields(doc) -> None:
         el = settings.makeelement(qn("w:updateFields"), {})
         settings.append(el)
     el.set(qn("w:val"), "true")
+
+
+def drop_unused_media(doc) -> int:
+    """Remove pictures no longer shown anywhere in the body (e.g. the charts of the
+    detection blocks a template tool cut out): their files would otherwise stay in
+    the package. Returns how many were dropped."""
+    import re as _re
+    xml = doc.element.xml
+    used = set(_re.findall(r'r:(?:embed|id|link|pict)="(rId\d+)"', xml))
+    dropped = 0
+    for rid, rel in list(doc.part.rels.items()):
+        if rel.reltype.endswith("/image") and rid not in used:
+            del doc.part.rels[rid]
+            dropped += 1
+    return dropped
