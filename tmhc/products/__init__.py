@@ -49,6 +49,10 @@ class Product:
     fill: str = "ocr"              # how settings are filled by default: "ocr" (screenshots) or "manual"
     evidence: str = ""             # what to upload (product picker on the website)
     settings_how: str = ""         # how the settings get into the report (product picker)
+    # step 2 of a report ("Settings"): exports some settings rows are read from, uploaded before
+    # filling the table - (what to export, file types accepted); empty = the table is all
+    settings_exports: tuple = ("", "")
+    detections: str = ""           # step 3 ("Detections and presentation"): what the logs zip holds
 
     @property
     def folder(self) -> Path:
@@ -83,22 +87,29 @@ PRODUCTS: "OrderedDict[str, Product]" = OrderedDict((p.short, p) for p in [
     Product("SEP", "Standard Endpoint Protection", "apexone_sep",
             build_fields=(("latest_agent_build", "Latest Apex One agent build", "14.0.20958"),),
             evidence="Screenshots Word file + logs zip (.cmpolicy policy export, agent list CSV)",
-            settings_how="Read from the policy export and the screenshots (OCR)"),
+            settings_how="Read from the policy export and the screenshots (OCR)",
+            settings_exports=("the .cmpolicy policy export and the Apex One Security Agent List CSV (or a zip "
+                              "with them)", ".cmpolicy,.csv,.zip"),
+            detections="zip with the detection log CSVs (virus/malware, behaviour monitoring ...)"),
     Product("SWP", "Server & Workload Protection", "swp", exec_label="Vision one Server and workload security",
             build_fields=(("latest_dsa_windows", "Latest Windows agent build", "20.0.3.29020"),
                           ("latest_dsa_linux", "Latest Linux agent build", "20.0.3.28120")),
             evidence="Screenshots Word file + logs zip (Computers.csv, policy .xml exports, IPS / Log Inspection events)",
-            settings_how="Read from the exports and the screenshots (OCR)"),
+            settings_how="Read from the exports and the screenshots (OCR)",
+            settings_exports=("Computers.csv and the policy .xml exports (or a zip with them)", ".csv,.xml,.zip"),
+            detections="zip with the Intrusion Prevention and Log Inspection event CSVs"),
     Product("CECP", "Cloud Email and Collaboration Protection", "cecp",
             exec_label="TrendAI Cloud Email and Collaboration Protection",
             aliases=("cas", "cloud app security", "email and collaboration"),
             evidence="Screenshots Word file + logs zip (detection log result.csv, monthly report PDF)",
-            settings_how="Pick the client's services; read from screenshots (OCR) or fill in manually"),
+            settings_how="Pick the client's services; read from screenshots (OCR) or fill in manually",
+            detections="zip with the detection log export (result.csv) and the monthly report PDF"),
     Product("CEGP", "Cloud Email Gateway Protection", "cegp",
             exec_label="TrendAI Cloud Email Gateway Protection",
             aliases=("email gateway", "email security", "tmems"), fill="manual",
             evidence="Logs zip (detection log exports, .csv or .csv.zip)",
-            settings_how="Filled in on the website (dropdowns) - the detections come from the logs"),
+            settings_how="Filled in on the website (dropdowns) - the detections come from the logs",
+            detections="zip with the detection log exports (.csv or .csv.zip - Spam and the other threats)"),
 ])
 DEFAULT = PRODUCTS["SEP"]
 

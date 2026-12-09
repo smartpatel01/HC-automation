@@ -113,12 +113,13 @@ def find_evidence(folder: Path) -> dict:
     ev = {}
     if docs:
         ev["screenshots_docx"] = max(docs, key=lambda p: p.stat().st_size).name
-    if len(zips) == 1:
-        ev["logs"] = zips[0].name
-    elif zips:                    # a big month exported in parts: every logs zip is read
-        ev["logs"] = sorted(p.name for p in zips)
-    elif pols or csvs:
-        ev["logs"] = "."          # exports dropped loose in the folder
+    logs = sorted(p.name for p in zips)       # a big month exported in parts: every logs zip is read
+    if pols or csvs:
+        logs.append(".")                       # exports uploaded loose (step 2: Computers.csv, policy ...)
+    if len(logs) == 1:
+        ev["logs"] = logs[0]
+    elif logs:
+        ev["logs"] = logs
     return ev
 
 
@@ -354,7 +355,7 @@ def process(folder: Path, cfg: dict, progress=None) -> str:
     started = time.time()
     tick = progress or (lambda pct, stage: None)
     ev = find_evidence(folder)
-    if not ev:
+    if not ev and not (folder / "profile.yaml").exists():
         return "waiting for evidence (.docx screenshots and/or .zip exports)"
     tick(2, "Starting")
     prof_path = ensure_profile(folder, cfg)
@@ -438,8 +439,8 @@ def scan_once(cfg: dict, state: dict, force_settle: bool = False) -> bool:
         key = job_key(folder)
         go = (folder / GO_FILE).exists()
         fp = fingerprint(folder)
-        if not find_evidence(folder):
-            continue
+        if not find_evidence(folder) and not go:
+            continue                                  # nothing uploaded and nothing saved yet
         if state.get(key, {}).get("fp") == fp and not go:
             continue
         if not go and time.time() - newest_change(fp) < settle:

@@ -160,8 +160,12 @@ def _unpack_all_logs(base: Path, logs, password: str) -> tuple[Path, Path | None
             src = base / name
             _require(src, "evidence: logs")
             dest = root / f"{i:02d}_{Path(name).stem[:60] or 'logs'}"
-            if src.is_dir():
-                shutil.copytree(src, dest, ignore=shutil.ignore_patterns("output", "~$*", ".*"))
+            if src.is_dir():                     # the loose exports only (the zips are listed on their own)
+                dest.mkdir()
+                for f in src.iterdir():
+                    if f.is_file() and f.suffix.lower() in (".csv", ".xml", ".cmpolicy") \
+                            and not f.name.startswith(("~$", ".")):
+                        shutil.copy2(f, dest / f.name)
                 continue
             part, tmp = _unpack_logs(src, password)
             shutil.move(str(part), str(dest))

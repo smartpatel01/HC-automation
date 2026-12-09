@@ -1,9 +1,22 @@
 {% extends "base.html" %}
-{% block crumbs %}<a href="/clients">Clients</a><span>/</span><a href="{{ url }}">{{ prof.client_name }} &middot; {{ short }} {{ quarter }}</a><span>/</span>Settings to fill in{% endblock %}
+{% block crumbs %}<a href="/clients">Clients</a><span>/</span><a href="{{ url }}">{{ prof.client_name }} &middot; {{ short }} {{ quarter }}</a><span>/</span>Step 2 &middot; Settings{% endblock %}
 {% block body %}
-<h1>Settings to fill in</h1>
+{% include "_steps.html" %}
+<h1>Settings table and recommendations</h1>
 <p class="sub">Settings the policy export and logs don't cover. Values read from screenshots are pre-filled - check them. Fill what you know and save; the report rebuilds by itself. A blank field shows as "Not captured" in the report.
 {% if st.status in ('building','queued') %}<br><b>The report is building now</b> - you can fill and save already; it rebuilds again with your values.{% endif %}</p>
+{% set ex = info[short].settings_exports %}{% if not manual or ex[0] %}
+<div class="card step-up"><h2>{{ 'Upload first' if manual else 'Screenshots and exports' }}</h2>
+<p class="muted" style="margin:0 0 10px">{% if not manual %}The settings are read from the console screenshots{% if ex[0] %} and from {{ ex[0] }}{% endif %}; check the values below after it has built.{% else %}Some rows of the table are filled from {{ ex[0] }} &ndash; upload them, then fill in the rest below.{% endif %}</p>
+{% if request.query_params.get('uploaded') %}<p class="msg ok">Uploaded &ndash; the report is being rebuilt; the values read appear here when it has finished.</p>{% endif %}
+{% if settings_files %}<div class="chips">{% for f in settings_files %}<span class="chip">{{ f.name }} <small class="muted">{{ f.at }}</small></span>{% endfor %}</div>{% endif %}
+<form method="post" action="{{ url }}/evidence" enctype="multipart/form-data" class="actions" data-upload style="margin-top:10px">
+<input type="hidden" name="next" value="settings"><input type="hidden" name="logs_mode" value="add">
+{% if not manual %}<div class="drop" style="flex:1"><label>Screenshots <span class="hint">Word file (.docx) with the console screenshots &ndash; replaces the previous one</span></label><input type="file" name="files" accept=".docx"></div>{% endif %}
+{% if ex[0] %}<div class="drop" style="flex:1"><label>Settings exports <span class="hint">{{ ex[0] }}</span></label><input type="file" name="files" accept="{{ ex[1] }}" multiple></div>{% endif %}
+<button class="btn ghost">Upload</button>
+<div class="upl" style="flex-basis:100%"><div class="bar big"><i></i></div><div class="live-detail">Uploading...</div></div></form>
+{% if checks %}<ul class="checks" style="margin-top:10px">{% for c in checks %}<li class="{{ c.split(':')[0] }}">{{ c }}</li>{% endfor %}</ul>{% endif %}</div>{% endif %}
 <form method="post" action="{{ url }}/checklist">
 {% if services and manual %}<div class="card"><h2 style="margin:0 0 4px">Filling in manually</h2><p class="muted" style="margin:0">Only the services selected for this client are shown: <b>{% for s in services if s.id in chosen %}{{ s.label }}{{ ', ' if not loop.last }}{% endfor %}</b>. To change them, use the service buttons in <a href="{{ url }}">Report details</a>.</p></div>
 {% elif services %}<div class="card svc-card-pick"><h2 style="margin:0 0 4px">Services the client has</h2>
@@ -23,4 +36,5 @@
 <tr><th>Setting</th><th>Trend recommended</th><th>Deployed</th><th>Where in the console</th></tr>
 {% set ns = namespace(sec='') %}{% for r in c.rows %}{% if r.section != ns.sec %}{% set ns.sec = r.section %}<tr class="cl-sec"><td colspan="4">{{ r.section }}</td></tr>{% endif %}
 {% set loop_id = c.id ~ loop.index %}{% include "_clrow.html" %}{% endfor %}</table></div>{% endfor %}
-<div class="actions"><button class="btn">Save and rebuild report</button><a class="btn ghost" href="{{ url }}/download/checklist">Download as Excel</a></div></form>{% endblock %}
+<div class="actions step-foot"><button class="btn">Save settings and rebuild report</button><a class="btn ghost" href="{{ url }}/download/checklist">Download as Excel</a>
+<a class="btn navy" style="margin-left:auto" href="{{ url }}">Next: detections and presentation &rarr;</a></div></form>{% endblock %}

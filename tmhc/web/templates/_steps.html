@@ -1,0 +1,7 @@
+{# 1 details - 2 settings - 3 detections and presentation; `step` = current, `steps` = done flags #}
+<div class="wiz">{% set s = steps or {} %}
+{% for n, label, href in [(1, 'Client and report details', (url ~ '?step=1') if url else ''), (2, 'Settings table and recommendations', (url ~ '/checklist') if url else ''), (3, 'Detections and presentation', url or '')] %}
+{% if href %}<a class="wiz-step {{ 'on' if step == n }} {{ 'done' if s.get(n) }}" href="{{ href }}">{% else %}<span class="wiz-step {{ 'on' if step == n }}">{% endif %}
+<i>{% if s.get(n) and step != n %}&#10003;{% else %}{{ n }}{% endif %}</i><span><small>Step {{ n }}</small>{{ label }}{% if n == 2 and s.get('fill') %}<em>{{ s.fill }}</em>{% endif %}</span>
+{% if href %}</a>{% else %}</span>{% endif %}{% if not loop.last %}<b class="wiz-line"></b>{% endif %}
+{% endfor %}</div>

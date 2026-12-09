@@ -345,7 +345,7 @@ def test_fill_mode_ocr_or_manual(site):
     _login(client)
     page = client.get("/new?product=CECP").text
     assert 'name="fill_mode" value="ocr" checked' in page and 'name="fill_mode" value="manual"' in page
-    assert "data-ocr-only" in page                                       # screenshots box hides for manual
+    assert "Save and continue" in page and 'name="screenshots_docx"' not in page   # step 1: details only
     prof = webapp._profile_from_form({"client_name": "Acme", "product": "CECP", "fill_mode": "manual"},
                                      {"defaults": {}, "options": {"reader": "ocr"}}, {})
     assert prof["options"]["fill"] == "manual" and prof["options"]["reader"] == "none"
@@ -361,3 +361,49 @@ def test_fill_mode_ocr_or_manual(site):
     cards = re.findall(r'class="card svc-table-card" style="padding:0" data-svc="(\w+)"', page)
     assert cards == ["exo", "teams"]                                     # only the client's services
     assert 'data-svc="spo"' not in page and "Not captured in the last report" not in page   # each row once
+
+
+def test_three_steps_details_settings_detections(site, tmp_path):
+    """1 details (saved on their own) -> 2 settings table (+ settings exports) -> 3 logs."""
+    from tmhc import watch
+    client, cfg_path, inbox = site
+    _login(client)
+    r = client.post("/new", data={"client_name": "Acme Servers", "product": "Server & Workload Protection",
+                                  "fill_mode": "manual", "latest_dsa_windows": "20.0.3.29020",
+                                  "latest_dsa_linux": "20.0.3.28120"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("/checklist")      # step 1 saved -> step 2
+    folder = next((inbox / "Acme Servers").glob("SWP *"))
+    assert (folder / "profile.yaml").exists() and not (folder / watch.GO_FILE).exists()
+    url = r.headers["location"][:-len("/checklist")]
+    page = client.get(url + "/checklist").text
+    assert "Step 2" in page and "Computers.csv and the policy .xml exports" in page
+    assert 'name="screenshots_docx"' not in page and 'value="settings"' in page        # manual: no screenshots box
+    # settings export first (loose Computers.csv), back to the table
+    up = client.post(url + "/evidence", data={"next": "settings", "logs_mode": "add"},
+                     files={"files": ("Computers.csv", b"Name,Platform\nsrv1,Windows\n")}, follow_redirects=False)
+    assert up.headers["location"].endswith("/checklist?uploaded=1")
+    # step 3: the logs zip goes next to it; both are read
+    client.post(url + "/evidence", data={"logs_mode": "add"}, files={"files": ("events.zip", _logs_zip())})
+    assert watch.find_evidence(folder)["logs"] == ["events.zip", "."]
+    report = client.get(url).text
+    assert "Step 3 &middot; Detections and presentation" in report and "Intrusion Prevention" in report
+    assert "Step 1 &middot; Client and report details" in report
+
+
+def test_saved_settings_build_without_uploads(tmp_path):
+    """A manual report with no files yet still builds when its settings are saved (.go)."""
+    from tmhc import watch
+    folder = tmp_path / "inbox" / "Acme" / "CEGP Q4 2026"
+    folder.mkdir(parents=True)
+    (folder / "profile.yaml").write_text(yaml.safe_dump({
+        "client_name": "Acme", "product": "Cloud Email Gateway Protection", "quarter": "Q4 2026",
+        "check_date": "2026-11-16", "report_date": "2026-12-02", "evidence": {},
+        "options": {"rules": "cegp", "reader": "none", "fill": "manual"},
+        "manual_facts": {"cegp.ob.dkim": {"value": False, "display": "Disabled"}}}))
+    cfg = watch.load_config(tmp_path / "config.yaml")
+    cfg["inbox"] = tmp_path / "inbox"
+    state: dict = {}
+    assert not watch.scan_once(cfg, state, force_settle=True)                # nothing saved yet: no build
+    (folder / watch.GO_FILE).write_text("now")
+    assert watch.scan_once(cfg, state, force_settle=True)
+    assert list((folder / "output").glob("*CEGP_Health_Check_Report*.docx"))

@@ -89,22 +89,27 @@ one and prints the address (e.g. `http://192.168.1.70:8090`). Use
 
 **Every health check:**
 
-1. Open the website, **New report** (or, on a client's page, **+ SEP / SWP /
-   CECP report** - the details are copied from that client's last report):
-   client name, prepared/approved by, dates (blank check date = read from the
-   screenshots), then attach the screenshot Word file and the logs zip.
-   **Generate report.** A bar shows the upload; once it reaches 100% the
-   report is generated on the server and you can go to any page.
-2. The report page shows the percentage done and the current step (logs,
-   screenshots *n of N*, Word report, presentation...). Every page shows the
-   running reports bottom right, and a "Report ready" note when one
-   finishes. Builds start within a couple of seconds and run one after the
-   other. About 4 minutes on 2 vCPU for a new set of screenshots.
-3. **Fill in settings** (available from the moment you upload, even while
-   it builds): after each build, everything the report shows as
-   "Not captured" is listed first, with dropdowns or suggestions; readings
-   from screenshots are pre-filled to check. **Save** - the report rebuilds
-   in under a minute without those "Not captured" rows.
+Every report is made in three steps; each one is saved on its own, so nothing
+done in one step is lost if something goes wrong in the next.
+
+1. **Client and report details.** **New report** (or **+ New report** on a
+   client's page - the details are copied from that client's last report), pick
+   the report type (SEP / SWP / CECP / CEGP), fill in client name, prepared /
+   approved by, dates and how the settings are filled (screenshots or
+   manually), **Save and continue**. The page lists the settings sections of
+   that report.
+2. **Settings table and recommendations** (*Fill in settings*). Upload what
+   the table is read from first: the screenshots Word file (OCR mode) and the
+   product's settings exports (SWP: `Computers.csv` and the policy `.xml`
+   exports; SEP: the `.cmpolicy` export and the agent list). In manual mode
+   the table is shown straight away. Fill in / check the rows and **Save
+   settings** - the report rebuilds. Missing recommendations are asked for on
+   the report page.
+3. **Detections and presentation.** On the report page upload the logs zip
+   (several zips are added together). The detections section and the
+   presentation are built from it; the client logo goes here too. A bar shows
+   each upload; builds run on the server (about 4 minutes on 2 vCPU for a new
+   set of screenshots) and every page shows the running reports bottom right.
 4. **Download report** / **presentation** (and the review workbook). In Word,
    accept the prompt to update the table of contents.
 

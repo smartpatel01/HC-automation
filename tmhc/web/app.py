@@ -50,7 +50,8 @@ EVIDENCE_EXT = {".docx", ".zip", ".csv", ".cmpolicy", ".xml"}
 # products with a rule pack: tab id -> (product name, rule pack). More as packs are added.
 # the products (tabs) of the console - each one is a folder in tmhc/products
 PRODUCT_INFO = OrderedDict((p.short, {"name": p.name, "rules": p.rules, "fill": p.fill, "evidence": p.evidence,
-                                     "settings_how": p.settings_how})
+                                     "settings_how": p.settings_how, "settings_exports": p.settings_exports,
+                                     "detections": p.detections})
                            for p in products.PRODUCTS.values())
 
 
@@ -388,6 +389,9 @@ def _pending_count(folder: Path) -> int:
         return 0
 
 
+SETTINGS_EXT = (".docx", ".csv", ".xml", ".cmpolicy")      # step 2 uploads (screenshots, settings exports)
+
+
 def _job_row(folder: Path, state: dict) -> dict:
     prof = _read_profile(folder)
     st = client_status(folder, state)
@@ -617,8 +621,6 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         if err:
             return fail(err)
         uploads = [u for u in [screenshots_docx, *logs_zip, *extra] if u is not None and u.filename]
-        if not uploads:
-            return fail("Upload at least the screenshots Word file or the logs zip.")
         for u in uploads:
             if Path(u.filename).suffix.lower() not in EVIDENCE_EXT:
                 return fail(f"{u.filename}: only .docx, .zip, .csv, .cmpolicy and .xml files are accepted.")
@@ -646,7 +648,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                 await _save_upload(u, staging / Path(u.filename).name)
             ev = find_evidence(staging)
             _write_profile(staging, _profile_from_form(form, c, ev))
-            notes = _check_evidence(staging, d.get("zip_password", ""), short)
+            notes = _check_evidence(staging, d.get("zip_password", ""), short) if uploads else []
             try:            # checklist straight away, so blanks can be filled while it builds
                 make_checklist(staging / "profile.yaml", sync=True, quiet=True)
             except (SystemExit, Exception) as exc:
@@ -657,13 +659,15 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                 notes.append(f"problem: {err}" if err else "ok: client logo saved - used on the presentation's title "
                              "slide of this and later reports")
             (staging / ".upload_check.json").write_text(json.dumps(notes), encoding="utf-8")
-            _go(staging)
+            if uploads:
+                _go(staging)
             dest = unique_dir(client_dir, job_name)
             staging.rename(dest)                       # appears to the watcher all at once
         except Exception:
             shutil.rmtree(staging, ignore_errors=True)
             raise
-        return RedirectResponse(_job_url(dest), status_code=303)
+        # step 1 saved: on to step 2 (settings table) - or straight to the report when evidence came along
+        return RedirectResponse(_job_url(dest) if uploads else f"{_job_url(dest)}/checklist", status_code=303)
 
     # ---------------- one report --------------------------------------------
     @app.get("/r/{client}/{job}", response_class=HTMLResponse)
@@ -682,7 +686,8 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         missing = [m for m in (json.loads((folder / ".missing_recs.json").read_text(encoding="utf-8"))
                                if (folder / ".missing_recs.json").exists() else []) if m.get("key") not in saved]
         return render(request, "client.html", client=client, job=job, url=_job_url(folder), prof=prof, st=st,
-                      missing_recs=missing, logo=client_logo(folder),
+                      missing_recs=missing, logo=client_logo(folder), steps=_step_state(folder, prof),
+                      step=1 if request.query_params.get("step") == "1" else 3,
                       status_txt=status_txt, pending=_pending_count(folder), checks=checks, files=files,
                       outputs=_outputs(folder), products=PRODUCTS, build_fields=BUILD_FIELDS,
                       short=product_short(prof), info=PRODUCT_INFO, quarter=quarter_of(prof), others=others,
@@ -756,7 +761,9 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     async def replace_evidence(request: Request, client: str, job: str, files: list[UploadFile] = File(...)):
         c = cfg()
         folder = _job_dir(c, client, job)
-        keep_zips = (await request.form()).get("logs_mode") == "add"      # another part of the logs
+        form = await request.form()
+        keep_zips = form.get("logs_mode") == "add"          # another part of the logs
+        back_to_settings = form.get("next") == "settings"
         ups = [u for u in files if u.filename]
         for u in ups:
             ext = Path(u.filename).suffix.lower()
@@ -779,7 +786,8 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         notes = _check_evidence(folder, (c.get("defaults") or {}).get("zip_password", ""), product_short(prof))
         (folder / ".upload_check.json").write_text(json.dumps(notes), encoding="utf-8")
         _go(folder)
-        return RedirectResponse(_job_url(folder), status_code=303)
+        return RedirectResponse(f"{_job_url(folder)}/checklist?uploaded=1" if back_to_settings else _job_url(folder),
+                                status_code=303)
 
     @app.post("/r/{client}/{job}/evidence/remove")
     async def remove_evidence(request: Request, client: str, job: str):
@@ -960,6 +968,18 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         except (OSError, ValueError, KeyError, TypeError):
             return []
 
+    def _step_state(folder: Path, prof: dict) -> dict:
+        """Which of the three steps of a report are done: 1 details (the report exists),
+        2 settings (built, nothing "Not captured"), 3 detections (logs uploaded, deck built)."""
+        rows = _checklist_rows(folder)
+        filled = sum(1 for r in rows if r["deployed"])
+        built = (folder / ".not_captured.json").exists()
+        ev = find_evidence(folder)
+        logs = [n for n in log_entries(ev.get("logs")) if n != "."]
+        return {1: True, 2: built and _pending_count(folder) == 0,
+                3: bool(logs) and _outputs(folder).get("presentation") is not None,
+                "fill": f"{filled} of {len(rows)} filled" if rows else ""}
+
     @app.get("/r/{client}/{job}/checklist", response_class=HTMLResponse)
     def checklist_page(request: Request, client: str, job: str):
         folder = _job_dir(cfg(), client, job)
@@ -981,11 +1001,19 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                  if not manual or c["id"] in chosen]           # manual filling: only the client's services
         if choices_:
             rest = [r for r in rest if not r["svc"]]
+        short = product_short(prof)
+        settings_files = [{"name": p.name, "at": _fmt_time(p.stat().st_mtime)} for p in sorted(folder.iterdir())
+                          if p.is_file() and p.suffix.lower() in SETTINGS_EXT and not p.name.startswith(("~$", "."))
+                          and p.name != "checklist.xlsx"]
+        checks = (json.loads((folder / ".upload_check.json").read_text()) if (folder / ".upload_check.json").exists()
+                  else [])
         return render(request, "checklist.html", url=_job_url(folder), first=first, rest=rest, blanks=blanks,
+                      step=2, steps=_step_state(folder, prof), info=PRODUCT_INFO, settings_files=settings_files,
+                      checks=checks,
                       services=choices_, chosen=chosen, cards=cards, manual=manual,
                       built=(folder / ".not_captured.json").exists(), st=client_status(folder),
                       still=sum(1 for r in rows if r["key"] in missing and not r["deployed"]),
-                      prof=prof, quarter=quarter_of(prof), short=product_short(prof), active="clients")
+                      prof=prof, quarter=quarter_of(prof), short=short, active="clients")
 
     @app.post("/r/{client}/{job}/checklist")
     async def checklist_save(request: Request, client: str, job: str):
