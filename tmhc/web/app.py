@@ -49,8 +49,26 @@ COOKIE = "tmhc_session"
 EVIDENCE_EXT = {".docx", ".zip", ".csv", ".cmpolicy", ".xml"}
 # products with a rule pack: tab id -> (product name, rule pack). More as packs are added.
 # the products (tabs) of the console - each one is a folder in tmhc/products
-PRODUCT_INFO = OrderedDict((p.short, {"name": p.name, "rules": p.rules, "fill": p.fill})
+PRODUCT_INFO = OrderedDict((p.short, {"name": p.name, "rules": p.rules, "fill": p.fill, "evidence": p.evidence,
+                                     "settings_how": p.settings_how})
                            for p in products.PRODUCTS.values())
+
+
+def report_sections(short: str) -> list[tuple[str, int]]:
+    """What a product's report covers: the settings sections of its rule pack and how
+    many rows each has (shown on the New report page)."""
+    try:
+        rules = yaml.safe_load(products.get(short).rules_file.read_text(encoding="utf-8")) or {}
+    except OSError:
+        return []
+    out: "OrderedDict[str, int]" = OrderedDict()
+    for part in ("server", "policy"):
+        for g in (rules.get(part) or {}).get("groups") or []:
+            head = re.sub(r"\s*[-\u2013]?\s*\{[^}]*\}.*$", "", str(g.get("heading") or "")).strip(" :>-") or "Settings"
+            n = sum(1 for r in g.get("rows") or [] if r.get("show", True) is not False)
+            if n:
+                out[head] = out.get(head, 0) + n
+    return list(out.items())
 PRODUCTS = [v["name"] for v in PRODUCT_INFO.values()]
 BUILD_RE = re.compile(r"\d+\.\d+\.\d+(\.\d+)?")
 # latest-build settings per product: (form/profile key, label, example)
@@ -568,11 +586,14 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         names = sorted({x["name"] for x in _clients(c["inbox"], _all_jobs(c["inbox"]))}, key=str.lower)
         return dict(form=form, products=PRODUCTS, error=error, build_fields=BUILD_FIELDS, short=short,
                     info=PRODUCT_INFO, has_zip_password=bool(d.get("zip_password")), client_names=names,
-                    client=client, active="new")
+                    client=client, active="new", fixed_product=True, sections=report_sections(short))
 
     @app.get("/new", response_class=HTMLResponse)
-    def new_page(request: Request, product: str = "SEP", client: str = ""):
+    def new_page(request: Request, product: str = "", client: str = ""):
         c = cfg()
+        if not product:                    # first: which report to make
+            return render(request, "new_pick.html", info=PRODUCT_INFO, client=client, active="new",
+                          sections={k: report_sections(k) for k in PRODUCT_INFO})
         short = product_short(product)
         return render(request, "new.html", **_new_ctx(c, _new_form(c, short, client), short, None, client))
 

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block crumbs %}{% if client %}<a href="/clients">Clients</a><span>/</span><a href="/clients/{{ client|urlencode }}">{{ client }}</a><span>/</span>{% endif %}New report{% endblock %}
+{% block body %}
+<div class="head"><div><h1>New report</h1><p class="sub">Which report do you want to make?{% if client %} The details are copied from {{ client }}'s last report of that product.{% endif %}</p></div></div>
+<div class="pick-grid">
+{% for k, v in info.items() %}<a class="card pick" href="/new?product={{ k }}{{ ('&client=' ~ client|urlencode) if client }}">
+<div class="pick-top"><span class="tag {{ k }}">{{ k }}</span><span class="pick-go">Select &rarr;</span></div>
+<h2>{{ v.name }}</h2>
+<dl><dt>Upload</dt><dd>{{ v.evidence }}</dd><dt>Settings</dt><dd>{{ v.settings_how }}</dd></dl>
+<p class="muted pick-sec">{{ sections[k]|length }} settings sections &middot; {{ sections[k]|sum(attribute=1) }} rows</p>
+</a>{% endfor %}
+</div>
+{% endblock %}

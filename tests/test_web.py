@@ -121,7 +121,20 @@ def test_settings_latest_build_prefills_form(site):
     _login(client)
     client.post("/settings", data={"latest_agent_build": "14.0.20958"})
     assert yaml.safe_load(cfg_path.read_text())["defaults"]["latest_agent_build"] == "14.0.20958"
-    assert 'value="14.0.20958"' in client.get("/new").text
+    assert 'value="14.0.20958"' in client.get("/new?product=SEP").text
+
+
+def test_new_report_starts_with_the_report_type(site):
+    client, _, _ = site
+    _login(client)
+    pick = client.get("/new").text
+    for short in ("SEP", "SWP", "CECP", "CEGP"):
+        assert f'href="/new?product={short}"' in pick
+    assert "Which report do you want to make?" in pick and 'name="client_name"' not in pick
+    form = client.get("/new?product=CEGP").text
+    assert "New CEGP report" in form and "Change report type" in form
+    assert "Settings in the CEGP report" in form and "Inbound Protection: Domain-based Authentication" in form
+    assert client.get("/new?client=Acme").text.count("client=Acme") >= 4
 
 
 # --------------------------------------------------------------------------- clients, progress

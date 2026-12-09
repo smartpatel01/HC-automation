@@ -47,6 +47,8 @@ class Product:
     build_fields: tuple = field(default_factory=tuple)
     aliases: tuple = field(default_factory=tuple)     # other names the product went by
     fill: str = "ocr"              # how settings are filled by default: "ocr" (screenshots) or "manual"
+    evidence: str = ""             # what to upload (product picker on the website)
+    settings_how: str = ""         # how the settings get into the report (product picker)
 
     @property
     def folder(self) -> Path:
@@ -79,16 +81,24 @@ class Product:
 
 PRODUCTS: "OrderedDict[str, Product]" = OrderedDict((p.short, p) for p in [
     Product("SEP", "Standard Endpoint Protection", "apexone_sep",
-            build_fields=(("latest_agent_build", "Latest Apex One agent build", "14.0.20958"),)),
+            build_fields=(("latest_agent_build", "Latest Apex One agent build", "14.0.20958"),),
+            evidence="Screenshots Word file + logs zip (.cmpolicy policy export, agent list CSV)",
+            settings_how="Read from the policy export and the screenshots (OCR)"),
     Product("SWP", "Server & Workload Protection", "swp", exec_label="Vision one Server and workload security",
             build_fields=(("latest_dsa_windows", "Latest Windows agent build", "20.0.3.29020"),
-                          ("latest_dsa_linux", "Latest Linux agent build", "20.0.3.28120"))),
+                          ("latest_dsa_linux", "Latest Linux agent build", "20.0.3.28120")),
+            evidence="Screenshots Word file + logs zip (Computers.csv, policy .xml exports, IPS / Log Inspection events)",
+            settings_how="Read from the exports and the screenshots (OCR)"),
     Product("CECP", "Cloud Email and Collaboration Protection", "cecp",
             exec_label="TrendAI Cloud Email and Collaboration Protection",
-            aliases=("cas", "cloud app security", "email and collaboration")),
+            aliases=("cas", "cloud app security", "email and collaboration"),
+            evidence="Screenshots Word file + logs zip (detection log result.csv, monthly report PDF)",
+            settings_how="Pick the client's services; read from screenshots (OCR) or fill in manually"),
     Product("CEGP", "Cloud Email Gateway Protection", "cegp",
             exec_label="TrendAI Cloud Email Gateway Protection",
-            aliases=("email gateway", "email security", "tmems"), fill="manual"),
+            aliases=("email gateway", "email security", "tmems"), fill="manual",
+            evidence="Logs zip (detection log exports, .csv or .csv.zip)",
+            settings_how="Filled in on the website (dropdowns) - the detections come from the logs"),
 ])
 DEFAULT = PRODUCTS["SEP"]
 
