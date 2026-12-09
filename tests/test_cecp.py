@@ -750,3 +750,44 @@ def test_learned_from_the_analysts_final_report(tmp_path):
 
 def find_table_with_text(d, text):
     return next(t for t in d.tables if any(text in c.text for c in t.rows[0].cells))
+
+
+def _png(path: Path, size=(400, 100)) -> Path:
+    from PIL import Image
+    Image.new("RGB", size, (200, 30, 30)).save(path)
+    return path
+
+
+def test_client_logo_on_the_title_slide(tmp_path):
+    ev = tmp_path / "evidence"
+    ev.mkdir()
+    _logs_zip(ev / "logs.zip")
+    _png(tmp_path / "logo.png")
+    prof = {"client_name": "Acme", "product": "Cloud Email and Collaboration Protection", "quarter": "Q4 2026",
+            "check_date": "2026-10-27", "report_date": "2026-11-18", "prepared_by": "Analyst",
+            "evidence": {"logs": "evidence/logs.zip"}, "options": {"rules": "cecp", "reader": "none"}}
+    (tmp_path / "profile.yaml").write_text(yaml.safe_dump(prof))
+    build(tmp_path / "profile.yaml")
+    from pptx import Presentation
+    deck = Presentation(str(next((tmp_path / "output").glob("*.pptx"))))
+    logo = next(sh for sh in deck.slides[0].shapes if sh.name == "CLIENT_LOGO")
+    assert logo.image.content_type == "image/png"
+    assert abs(logo.width / logo.height - 4.0) < 0.05             # proportions kept
+
+
+def test_website_logo_upload(site, tmp_path):
+    client, _, inbox = site
+    r = client.post("/new", data={"client_name": "Acme Mail", "product": "Cloud Email and Collaboration Protection"},
+                    files=[("logs_zip", ("logs.zip", _logs_zip(tmp_path / "l.zip").read_bytes())),
+                           ("logo", ("brand.png", _png(tmp_path / "b.png").read_bytes()))],
+                    follow_redirects=False)
+    assert r.status_code == 303
+    url = r.headers["location"]
+    assert (inbox / "Acme Mail" / "logo.png").exists()           # kept for the client's later reports
+    page = client.get(url).text
+    assert "client logo saved" in page and f"{url}/logo" in page
+    assert client.get(f"{url}/logo").headers["content-type"] == "image/png"
+    bad = client.post(f"{url}/logo", files={"logo": ("x.png", b"not an image")})
+    assert bad.status_code == 400
+    client.post(f"{url}/logo", data={"remove": "1"})
+    assert not (inbox / "Acme Mail" / "logo.png").exists()

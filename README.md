@@ -226,6 +226,17 @@ report page choose *Add as another part of the logs*. All parts are read and
 merged, records exported twice are counted once, and the *Remove* button next
 to a file takes it out again.
 
+When a service has screenshots of more than one policy (for example the
+"Default Exchange Policy ATP (Monitor Only)" and the client's own policy), only
+one is reported: the **enabled** policy with the **highest priority** in the
+policy list screenshot (Priority | Policy Name | Status). The screenshots of a
+policy are the ones after its General page ("Policy Name: ..."). Without a
+readable list, the policy with the most screenshots is used.
+
+The **client logo** (.png / .jpg) is uploaded on *New report* or on the report
+page and kept in the client's folder: every presentation of that client gets
+it on the title slide.
+
 CECP screenshots (labels like `Asp exchange`, `Ms sharepoint`, `Va teams`
 help; the service is also recognised from the breadcrumb "ATP Policy for
 <service>"): License, Email account inventory, Service status, and for

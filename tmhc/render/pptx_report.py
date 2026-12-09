@@ -13,8 +13,8 @@ The deck follows the analysts' Product Efficacy decks slide for slide:
 
 Charts are native PowerPoint charts (editable, in the analysts' dark style);
 detection slides are left out when the export for them is missing or empty.
-The client logo is a grey placeholder on the title slide - right-click >
-Change Picture to drop the real one in.
+The client logo uploaded on the website (logo.png / .jpg in the client's
+folder) goes on the title slide; without one the grey placeholder stays.
 """
 from __future__ import annotations
 
@@ -481,6 +481,28 @@ def _top(rows: list[dict], col: str, n: int = 10) -> list[tuple[str, int]]:
 
 
 # --------------------------------------------------------------------------
+def place_logo(deck: Deck, logo: Path) -> bool:
+    """Put the client's logo in the CLIENT_LOGO box of the title slide, keeping its
+    proportions and centred in the box."""
+    from PIL import Image
+    for slide in deck.prs.slides:
+        if slide.slide_id in deck.proto_ids:            # template prototypes are dropped at the end
+            continue
+        box = _shape(slide, "CLIENT_LOGO")
+        if box is None:
+            continue
+        left, top, width, height = box.left, box.top, box.width, box.height
+        with Image.open(logo) as im:
+            w, h = im.size
+        scale = min(width / w, height / h)
+        pw, ph = int(w * scale), int(h * scale)
+        pic = slide.shapes.add_picture(str(logo), left + (width - pw) // 2, top + (height - ph) // 2, pw, ph)
+        pic.name = "CLIENT_LOGO"
+        box._element.getparent().remove(box._element)
+        return True
+    return False
+
+
 def render_presentation(hc: HealthCheck, out_path: str | Path, short: str = "SEP",
                         logs_dir: Optional[Path] = None, product: str = "") -> Path:
     from ..products import get
@@ -492,6 +514,11 @@ def render_presentation(hc: HealthCheck, out_path: str | Path, short: str = "SEP
     deck = Deck(template)
     logs = Path(logs_dir) if logs_dir else None
     build(deck, hc, logs, product or prod.name)       # products/<product>/deck.py
+    if hc.metrics.get("_logo_path"):
+        try:
+            place_logo(deck, Path(hc.metrics["_logo_path"]))
+        except Exception as exc:                       # a bad image must not stop the deck
+            hc.warnings.append(f"client logo not placed: {exc}")
     cp = deck.prs.core_properties
     cp.title = f"Product Efficacy Report - {product} - {hc.client_name}"
     cp.author = hc.prepared_by

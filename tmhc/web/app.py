@@ -33,7 +33,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import checklist as cl
 from .. import products
-from ..cli import RECS_FILE, log_entries, saved_recommendations
+from ..cli import LOGO_EXT, RECS_FILE, client_logo, log_entries, saved_recommendations
 from ..engine.evaluate import load_rules, rules_for, selected_services, service_choices
 from ..products.cecp.services import chosen_services, service_of, service_tables
 from ..sources import screenshots
@@ -150,6 +150,34 @@ def _job_dir(cfg: dict, client: str, job: str) -> Path:
     if folder.parent != parent or not folder.is_dir() or job.startswith((".", "_")) or job == "output":
         raise HTTPException(404, "report not found")
     return folder
+
+
+MAX_LOGO = 5 * 1024 * 1024
+
+
+async def _save_logo(up: UploadFile, client_dir: Path) -> Optional[str]:
+    """Keep the client's logo (title slide of the presentation) in the client's folder.
+    Returns an error message, or None when saved."""
+    ext = Path(up.filename or "").suffix.lower()
+    if ext not in LOGO_EXT:
+        return "The logo must be a .png or .jpg image."
+    data = await up.read(MAX_LOGO + 1)
+    if len(data) > MAX_LOGO:
+        return "The logo is larger than 5 MB."
+    try:
+        import io
+
+        from PIL import Image
+        with Image.open(io.BytesIO(data)) as im:
+            im.verify()
+    except Exception:
+        return "The logo file is not a readable image."
+    client_dir.mkdir(parents=True, exist_ok=True)
+    for old in client_dir.glob("logo.*"):
+        if old.suffix.lower() in LOGO_EXT:
+            old.unlink()
+    (client_dir / f"logo{'.jpg' if ext == '.jpeg' else ext}").write_bytes(data)
+    return None
 
 
 async def _save_upload(up: UploadFile, dest: Path) -> int:
@@ -550,7 +578,8 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     @app.post("/new")
     async def new_client(request: Request, screenshots_docx: Optional[UploadFile] = File(None),
                          logs_zip: list[UploadFile] = File(default=[]),
-                         extra: list[UploadFile] = File(default=[])):
+                         extra: list[UploadFile] = File(default=[]),
+                         logo: Optional[UploadFile] = File(None)):
         c = cfg()
         form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
         name = safe_name(form.get("client_name", ""))
@@ -575,6 +604,8 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
             return fail("The screenshots file must be a Word .docx file.")
         if any(u.filename and not u.filename.lower().endswith(".zip") for u in logs_zip):
             return fail("The logs files must be .zip files.")
+        if logo is not None and logo.filename and Path(logo.filename).suffix.lower() not in LOGO_EXT:
+            return fail("The logo must be a .png or .jpg image.")
         names = [Path(u.filename).name.lower() for u in uploads]
         if len(set(names)) < len(names):
             return fail("Two uploaded files have the same name - rename one and upload again.")
@@ -598,9 +629,13 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                 make_checklist(staging / "profile.yaml", sync=True, quiet=True)
             except (SystemExit, Exception) as exc:
                 notes.append(f"note: checklist will be created after the first build ({str(exc).strip()[:120]})")
+            client_dir.mkdir(exist_ok=True)
+            if logo is not None and logo.filename:
+                err = await _save_logo(logo, client_dir)
+                notes.append(f"problem: {err}" if err else "ok: client logo saved - used on the presentation's title "
+                             "slide of this and later reports")
             (staging / ".upload_check.json").write_text(json.dumps(notes), encoding="utf-8")
             _go(staging)
-            client_dir.mkdir(exist_ok=True)
             dest = unique_dir(client_dir, job_name)
             staging.rename(dest)                       # appears to the watcher all at once
         except Exception:
@@ -625,11 +660,39 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         missing = [m for m in (json.loads((folder / ".missing_recs.json").read_text(encoding="utf-8"))
                                if (folder / ".missing_recs.json").exists() else []) if m.get("key") not in saved]
         return render(request, "client.html", client=client, job=job, url=_job_url(folder), prof=prof, st=st,
-                      missing_recs=missing,
+                      missing_recs=missing, logo=client_logo(folder),
                       status_txt=status_txt, pending=_pending_count(folder), checks=checks, files=files,
                       outputs=_outputs(folder), products=PRODUCTS, build_fields=BUILD_FIELDS,
                       short=product_short(prof), info=PRODUCT_INFO, quarter=quarter_of(prof), others=others,
                       has_zip_password=bool((c.get("defaults") or {}).get("zip_password")), active="clients")
+
+    @app.post("/r/{client}/{job}/logo")
+    async def upload_logo(request: Request, client: str, job: str, logo: Optional[UploadFile] = File(None)):
+        """Upload (or remove) the client's logo and rebuild so the deck shows it."""
+        c = cfg()
+        folder = _job_dir(c, client, job)
+        form = await request.form()
+        if form.get("remove"):
+            for p in (folder, folder.parent):
+                for old in p.glob("logo.*"):
+                    if old.suffix.lower() in LOGO_EXT:
+                        old.unlink()
+        elif logo is not None and logo.filename:
+            err = await _save_logo(logo, folder.parent)
+            if err:
+                raise HTTPException(400, err)
+            for old in folder.glob("logo.*"):          # a report-only logo would hide the new one
+                if old.suffix.lower() in LOGO_EXT:
+                    old.unlink()
+        _go(folder)
+        return RedirectResponse(_job_url(folder), status_code=303)
+
+    @app.get("/r/{client}/{job}/logo")
+    def show_logo(client: str, job: str):
+        logo = client_logo(_job_dir(cfg(), client, job))
+        if logo is None:
+            raise HTTPException(404, "no logo")
+        return FileResponse(logo, media_type="image/png" if logo.suffix == ".png" else "image/jpeg")
 
     @app.post("/r/{client}/{job}/recommendations")
     async def save_recommendations(request: Request, client: str, job: str):

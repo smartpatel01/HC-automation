@@ -127,3 +127,36 @@ def test_resolve_auto_uses_screenshot_date(tmp_path):
     d = yaml.safe_load((tmp_path / "profile.yaml").read_text())
     assert d["check_date"] == "2026-10-07" and d["quarter"] == "Q4 2026"
     assert (tmp_path / "profile.yaml").read_text().startswith("# hdr")
+
+
+def _r(key, value, conf=0.9):
+    return {"key": key, "value": value, "display": str(value), "confidence": conf, "quote": ""}
+
+
+def test_only_the_enabled_highest_priority_policy_counts():
+    """Screenshots of two Exchange policies: the default (Monitor Only, disabled) and the
+    client's own one - only the enabled policy with the highest priority is reported."""
+    per_page = [
+        [_r("cecp.policy_list", [{"priority": 1, "name": "Acme O365", "enabled": True},
+                                 {"priority": 2, "name": "Default Exchange Policy ATP (Monitor Only)",
+                                  "enabled": False}])],
+        [_r("exo.name", "Default Exchange Policy ATP (Monitor Only)"), _r("exo.target", "All Users")],
+        [_r("exo.asp.level", "Low", 0.95)],
+        [_r("exo.name", "Acme 0365", 0.7)],                    # OCR noise of the same name later on
+        [_r("exo.name", "Acme O365"), _r("exo.target", "Specific targets", 0.8)],
+        [_r("exo.asp.level", "High", 0.8)],
+    ]
+    res = {r["key"]: r for r in ocr.aggregate(ocr.tag_policies(per_page), {"fields": {}})}
+    assert res["exo.name"]["value"] == "Acme O365"
+    assert res["exo.asp.level"]["value"] == "High" and res["exo.target"]["value"] == "Specific targets"
+    assert "highest priority (1)" in res["exo.name"]["quote"]
+
+
+def test_policy_choice_without_list_and_with_one_policy():
+    two = [[_r("exo.name", "Policy A")], [_r("exo.asp", True)],
+           [_r("exo.name", "Policy B")], [_r("exo.asp", False)], [_r("exo.wrs", True)]]
+    res = {r["key"]: r for r in ocr.aggregate(ocr.tag_policies(two), {"fields": {}})}
+    assert res["exo.name"]["value"] == "Policy B" and res["exo.asp"]["value"] is False
+    one = [[_r("exo.name", "Policy A")], [_r("exo.asp", True)], [_r("spo.name", "S")], [_r("spo.va", True)]]
+    res = {r["key"]: r for r in ocr.aggregate(ocr.tag_policies(one), {"fields": {}})}
+    assert res["exo.asp"]["value"] is True and res["spo.va"]["value"] is True

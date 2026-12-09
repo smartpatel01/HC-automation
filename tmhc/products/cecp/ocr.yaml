@@ -149,6 +149,15 @@ fields:
     kind: toggles
     column: Status
 
+  # ---------------- ATP policy list ----------------------------------------------
+  # Priority | Policy Name | ... | Status. When a service has screenshots of more than
+  # one policy, only the enabled one with the highest priority is reported (the
+  # screenshots of a policy are the ones after its General page).
+  cecp.policy_list:
+    page_all: ["Priority", "Policy Name"]
+    not_page: ["synchronize your targets", "DLP Policy"]
+    kind: policy_list
+
   # ---------------- ATP policy: General -------------------------------------------
   "{p}.name":
     page: ["synchronize your targets"]

@@ -113,6 +113,19 @@ def _unpack_logs(path: Path, password: str) -> tuple[Path, Path | None]:
     return tmp, tmp
 
 
+LOGO_EXT = (".png", ".jpg", ".jpeg")
+
+
+def client_logo(base: Path) -> Path | None:
+    """The client's logo for the presentation's title slide: logo.png / .jpg in the
+    report folder, else in the client's folder (uploaded once, kept for later reports)."""
+    for folder in (base, base.parent):
+        for ext in LOGO_EXT:
+            if (folder / f"logo{ext}").is_file():
+                return folder / f"logo{ext}"
+    return None
+
+
 def output_stems(client: str, short: str, when: dt.date) -> tuple[str, str]:
     """File names of the report and the deck. CECP as the analysts name it:
     "<Full Client Name>_CECP_CAS_-_Health_Check_Report_Nov_2026"; others "<First>_<SHORT>_..."."""
@@ -323,6 +336,9 @@ def build(profile_path: Path, out_dir: Path | None = None, offline: bool = False
     tick(76, "Checking settings against Trend Micro recommendations")
     evaluate(hc, rules)
     stem, deck_stem = output_stems(hc.client_name, short, report)
+    logo = client_logo(base)
+    if logo:
+        hc.metrics["_logo_path"] = str(logo)
     product = prof.get("product") or (rules.get("meta") or {}).get("product", "Standard Endpoint Protection")
     tick(80, "Writing the Word report")
     docx_out = render(hc, out_dir / f"{stem}.docx", template or get_product(short).report_template,

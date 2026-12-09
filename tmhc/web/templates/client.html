@@ -39,6 +39,11 @@
 {% if status_txt %}<div class="card"><details {{ 'open' if st.status=='error' }}><summary>Last build</summary><pre style="margin-top:12px">{{ status_txt }}</pre></details></div>{% endif %}
 </div><div>
 {% if checks %}<div class="card"><h2>Upload check</h2><ul class="checks">{% for c in checks %}<li class="{{ c.split(':')[0] }}">{{ c }}</li>{% endfor %}</ul></div>{% endif %}
+<div class="card"><h2>Client logo</h2>
+{% if logo %}<div class="logo-box"><img src="{{ url }}/logo?v={{ logo.stat().st_mtime|int }}" alt="Client logo"></div>{% else %}<p class="muted" style="margin:0 0 10px">No logo yet - the presentation keeps the grey placeholder.</p>{% endif %}
+<form method="post" action="{{ url }}/logo" enctype="multipart/form-data" class="logo-form"><input type="file" name="logo" accept=".png,.jpg,.jpeg" required><button class="btn ghost small">{{ 'Replace' if logo else 'Upload' }}</button></form>
+{% if logo %}<form method="post" action="{{ url }}/logo" style="margin-top:6px" onsubmit="return confirm('Remove the client logo?')"><input type="hidden" name="remove" value="1"><button class="btn ghost small">Remove</button></form>{% endif %}
+<p class="hint" style="margin:8px 0 0">Used on the presentation's title slide for every report of this client.</p></div>
 <div class="card"><h2>Actions</h2><div class="actions" style="margin-top:0">
 <form method="post" action="{{ url }}/rebuild"><button class="btn">Generate again</button></form>
 <form method="post" action="{{ url }}/archive" onsubmit="return confirm('Move this report to the archive folder? Files are kept on the server.')"><button class="btn ghost">Archive</button></form>

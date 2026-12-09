@@ -899,7 +899,49 @@ def _reread_date(page: Page, w: Word) -> Optional[tuple]:
     return None
 
 
-KINDS = {"toggle": _toggle, "checkbox": _checkbox, "all_checked": _all_checked, "radio": _radio,
+def _policy_list(page: Page, spec: dict, key: str) -> Optional[dict]:
+    """A policy list (Priority | Policy Name | ... | Status): one row per policy with
+    its priority, name and whether it is enabled (Status switch or the word)."""
+    names = page.find_all(spec.get("name_header", "Policy Name"), 80)
+    if not names:
+        return None
+    hn = names[0]
+    pri = page.find_all(spec.get("priority_header", "Priority"), 85)
+    hp = pri[0] if pri else None
+    status = page.find_all(spec.get("status_header", "Status"), 85)
+    toggles = page.toggles_below(status[0]) if status else []
+    right = [w.x for w in hn.line if w.x > hn.right + 8]
+    x0, x1 = hn.x - 15, (min(right) - 5 if right else 10_000)
+    rows = []
+    for ln in sorted(page.lines, key=lambda ln: ln[0].y):
+        cy = sum(w.cy for w in ln) / len(ln)
+        if cy <= hn.y + hn.h + 2:
+            continue
+        name = " ".join(w.t for w in ln if x0 <= w.x < x1).strip(" |")
+        if not name:
+            continue
+        prio = None
+        if hp is not None:
+            nums = [w for w in ln if w.t.isdigit() and abs(w.x - hp.x) < 60]
+            if not nums:
+                continue                    # not a policy row (pager, footer ...)
+            prio = int(nums[0].t)
+        text = " ".join(w.t for w in ln).lower()
+        enabled = True if re.search(r"\benabled\b|\bon\b", text) else \
+            False if re.search(r"\bdisabled\b|\boff\b", text) else None
+        if enabled is None and toggles:
+            near = min(toggles, key=lambda t: abs(t["y"] + 6 - cy))
+            if abs(near["y"] + 6 - cy) < 14:
+                enabled = near["on"]
+        rows.append({"priority": prio if prio is not None else len(rows) + 1, "name": name, "enabled": enabled})
+    if not rows:
+        return None
+    disp = "; ".join(f"{r['priority']}. {r['name']} ({'Enabled' if r['enabled'] else 'Disabled' if r['enabled'] is False else '?'})"
+                     for r in rows)
+    return _result(key, rows, disp, 0.8, disp)
+
+
+KINDS = {"policy_list": _policy_list, "toggle": _toggle, "checkbox": _checkbox, "all_checked": _all_checked, "radio": _radio,
          "radio_rows": _radio_rows, "text": _text, "toggles": _toggles, "number_box": _number_box,
          "radio_ordered": _radio_ordered, "value_right": _value_right, "value_list": _value_list}
 
@@ -1017,7 +1059,7 @@ def run(docx_path, cache_path, pack: str = "apexone_sep", progress=print, tick=N
         per_page.append(raw[tag]["results"])
         if tick:
             tick(n_shot, len(shots))
-    fields = aggregate(per_page, specs)
+    fields = aggregate(tag_policies(per_page), specs)
     from collections import Counter
     dates = Counter(d for tag in raw if tag.split(":")[0] in {sh.sha1 for sh in shots}
                     for d in raw[tag].get("dates", []))
@@ -1038,8 +1080,88 @@ def run(docx_path, cache_path, pack: str = "apexone_sep", progress=print, tick=N
     return fields
 
 
+NAME_KEY = re.compile(r"^(\w+)\.name$")
+
+
+def tag_policies(per_page: list[list[dict]]) -> list[list[dict]]:
+    """Mark each reading with the policy it belongs to: the screenshots of one policy
+    follow its General page ("Policy Name: ..."), in the order of the Word file."""
+    current: dict[str, str] = {}
+    known: dict[str, list[str]] = {}
+    out = []
+    for results in per_page:
+        for r in results:
+            mt = NAME_KEY.match(r.get("key", ""))
+            if mt and r.get("value"):
+                name = str(r["value"]).strip()
+                names = known.setdefault(mt[1], [])
+                same = next((n for n in names if _same_name(n, name)), None)   # OCR noise: same policy
+                if same is None:
+                    names.append(name)
+                current[mt[1]] = same or name
+        page = []
+        for r in results:
+            scope = r.get("key", "").split(".", 1)[0]
+            page.append({**r, "policy": current[scope]} if scope in current else r)
+        out.append(page)
+    return out
+
+
+_OCR_SAME = str.maketrans({"0": "o", "1": "l", "5": "s", "|": "l"})
+
+
+def _same_name(a: str, b: str, truncated: bool = False) -> bool:
+    """Two readings of one policy name (OCR mixes up 0/O, 1/l ...). `truncated`: a name
+    in a list column may be cut off ("Default Exchange Policy ATP (Mon...")."""
+    from rapidfuzz import fuzz
+    a = " ".join(a.lower().translate(_OCR_SAME).split()).rstrip(". \u2026")
+    b = " ".join(b.lower().translate(_OCR_SAME).split()).rstrip(". \u2026")
+    if a == b or fuzz.ratio(a, b) >= 92:
+        return True
+    return truncated and min(len(a), len(b)) >= 12 and (a.startswith(b) or b.startswith(a))
+
+
+def choose_policies(per_page: list[list[dict]]) -> dict[str, tuple[str, str]]:
+    """Per service with screenshots of more than one policy: (the policy to report, why).
+    The enabled policy with the highest priority (lowest number) in the policy list;
+    without a readable list, the policy with the most screenshots."""
+    seen: dict[str, dict[str, int]] = {}
+    lists: list[dict] = []
+    for results in per_page:
+        for r in results:
+            if r.get("key", "").endswith("policy_list") and isinstance(r.get("value"), list):
+                lists.extend(r["value"])
+            if r.get("policy") and "value" in r:
+                scope = r["key"].split(".", 1)[0]
+                counts = seen.setdefault(scope, {})
+                counts[r["policy"]] = counts.get(r["policy"], 0) + 1
+    chosen: dict[str, tuple[str, str]] = {}
+    for scope, counts in seen.items():
+        if len(counts) < 2:
+            continue
+        names = list(counts)
+        rows = [(row, n) for row in lists for n in names if _same_name(row.get("name", ""), n, truncated=True)]
+        live = sorted((rw for rw in rows if rw[0].get("enabled") is not False),
+                      key=lambda rw: (rw[0].get("enabled") is not True, rw[0].get("priority", 99)))
+        if live:
+            row, name = live[0]
+            chosen[scope] = (name, f"enabled policy with the highest priority ({row.get('priority')}) "
+                                   f"of {len(names)} captured")
+        else:
+            name = max(names, key=lambda n: (counts[n], -names.index(n)))
+            chosen[scope] = (name, f"no policy list read - the policy with the most screenshots of {len(names)}")
+    return chosen
+
+
 def aggregate(per_page: list[list[dict]], specs: dict) -> list[dict]:
-    """Combine readings across pages: best confidence wins; toggles are summed."""
+    """Combine readings across pages: best confidence wins; toggles are summed.
+    Where one service has screenshots of several policies only the chosen one counts."""
+    chosen = choose_policies(per_page)
+    if chosen:
+        per_page = [[r for r in results
+                     if not (r.get("policy") and r["key"].split(".", 1)[0] in chosen
+                             and r["policy"] != chosen[r["key"].split(".", 1)[0]][0])]
+                    for results in per_page]
     best: dict[str, dict] = {}
     toggles: dict[str, dict] = {}
     for results in per_page:
@@ -1052,6 +1174,10 @@ def aggregate(per_page: list[list[dict]], specs: dict) -> list[dict]:
             elif "key" in r and "value" in r:
                 if r["key"] not in best or r["confidence"] > best[r["key"]]["confidence"]:
                     best[r["key"]] = r
+    for scope, (name, why) in chosen.items():
+        if f"{scope}.name" in best:
+            best[f"{scope}.name"] = {**best[f"{scope}.name"],
+                                     "quote": f"{best[f'{scope}.name'].get('quote', '')} [{why}]".strip()}
     for key, t in toggles.items():
         total = t["on"] + t["off"]
         if total == 0:
