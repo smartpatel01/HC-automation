@@ -12,9 +12,10 @@ Products:
 | Standard Endpoint Protection (Apex One) — tab **SEP** | yes | yes (19-slide efficacy deck) | real engagement: same 11 server + 8 policy gaps, identical counts |
 | Server & Workload Protection (Vision One SWP) — tab **SWP** | yes | yes (12-slide efficacy deck) | real engagement: every row, status icon and gap identical to the analyst's report |
 | Cloud Email and Collaboration Protection (formerly Cloud App Security / CAS) — tab **CECP** | yes | yes (12-slide efficacy deck) | real engagement (72 screenshots): all 98 settings rows, status icons, 15 gaps and the executive summary identical to the analyst's report |
+| Cloud Email Gateway Protection (formerly Email Security / TMEMS) — tab **CEGP** | yes | yes (two slides per threat type) | two real engagements: every detection count and closing line from the logs, all 98 overview rows, gaps and executive summary identical to the analysts' reports |
 
-SEP, SWP and CECP are kept as separate tabs on the website and separate
-reports; they can be merged later. The product is called **CECP** everywhere
+SEP, SWP, CECP and CEGP are kept as separate tabs on the website and separate
+reports. The product is called **CECP** everywhere
 (file names, tabs, report); "CAS" in a product name is recognised as CECP.
 
 **Runs entirely on your own machine.** The report, the evidence and the
@@ -319,6 +320,21 @@ just asked about every missing field.
   Rows are mapped in `tmhc/products/cecp/tools/row_map.yaml`; the detection blocks are
   rebuilt per threat type found in the logs.
 
+For **Cloud Email Gateway Protection (CEGP)** the logs zip should hold the
+detection log exports (CEGP › Logs › Detection logs › Export, one month) - usually
+one for Spam and one for the other threats, as `.csv` or as the console's
+`<id>.csv.zip` (opened with the same zip password). Every export is read and
+merged. They give the overall *Threat Detection in <Month>* chart (every threat
+type), the total number of detections and one section per threat type (top
+senders, top recipients, Action pie, closing line); Content, Attachment and
+Anomaly are in the overall chart only.
+
+CEGP settings are **filled in on the website** (*Fill in settings* - dropdowns
+for every row of the overview table, plus the licence name and the Flex credits
+left): the console screenshots are too small to read reliably, so new CEGP
+reports start in *Fill in manually* mode. The gap table lists general gaps,
+then *Inbound Protection:* and *Outbound Protection:*.
+
 ## Code layout: one tool, one folder per product
 
 Everything runs through one web console (`tmhc/web`) and one pipeline. What is
@@ -326,7 +342,7 @@ specific to a product lives in its own folder; everything else is shared.
 
 ```
 tmhc/
-  web/            the web console - one tab per product (SEP / SWP / CECP)
+  web/            the web console - one tab per product (SEP / SWP / CECP / CEGP)
   cli.py          the pipeline: evidence -> facts -> rules -> Word, review sheet, slides
   watch.py        builds reports when evidence lands in the inbox
   engine/         rule engine (evaluate.py) - product-neutral
@@ -338,6 +354,7 @@ tmhc/
     sep/          Standard Endpoint Protection (Apex One)
     swp/          Server & Workload Protection
     cecp/         Cloud Email and Collaboration Protection
+    cegp/         Cloud Email Gateway Protection
 ```
 
 Each product folder holds `rules.yaml` (settings, recommendations, gap wording),
@@ -348,12 +365,12 @@ derived values, executive summary, slides, upload checks), the modules those use
 its templates. The hooks a plugin can define are listed in
 `tmhc/products/__init__.py`.
 
-Profiles keep `options.rules: apexone_sep / swp / cecp`; those names still pick
+Profiles keep `options.rules: apexone_sep / swp / cecp / cegp`; those names still pick
 the product.
 
 ## Other products
 
-The pipeline is product-neutral. A new product (for example Cloud Email Gateway)
+The pipeline is product-neutral. A new product (as Cloud Email Gateway was)
 is a new folder in `tmhc/products/` with `rules.yaml`, `ocr.yaml`, a
 `report_template.docx` made from one of your finished reports with
 `tools/make_template.py`, an `efficacy_template.pptx` and a `plugin.py` - plus one

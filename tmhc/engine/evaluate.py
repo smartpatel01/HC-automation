@@ -270,7 +270,8 @@ class _Builder:
                 self.shared_gaps[gid] = Gap(text="", key=gid, scope=scope)
                 (hc.gaps_server if scope == "server" else hc.gaps_policy).append(self.shared_gaps[gid])
             self.shared[gid].append((extra or {}).get("name", ""))
-        elif fire and not gap_text and not rule.get("gap_from") and status in (Status.CONCERN, Status.CRITICAL):
+        elif (fire and not gap_text and not rule.get("gap_from") and not rule.get("no_rec")
+              and status in (Status.CONCERN, Status.CRITICAL)):
             # a finding with no recommendation yet: the website asks for one (saved for later reports)
             raw = rule.get("_raw_key") or key
             miss = hc.metrics.setdefault("missing_recs", [])

@@ -155,10 +155,15 @@ def fill_exec_summary(doc, product: str, findings: list[str]) -> None:
         set_cell_text(cell, "\n".join(x.lstrip("\t") for x in findings) if findings else "No findings.")
         return
     from .docx_utils import _fill_paragraph
-    main = next(p for p in paras if p is not sub)
+    head = next((p for p in paras if "{{EXEC_HEAD}}" in "".join(t.text or "" for t in p.iter(qn("w:t")))), None)
+    main = next(p for p in paras if p is not sub and p is not head)
     anchor = main
     for line in findings or ["No findings."]:
-        proto = sub if line.startswith("\t") else main
+        # "\t..." sub-bullet; "## ..." group heading ("Inbound Protection:") where the template has one
+        if line.startswith("## "):
+            proto, line = (head if head is not None else main), line[3:]
+        else:
+            proto = sub if line.startswith("\t") else main
         p = copy.deepcopy(proto)
         _fill_paragraph(p, line.lstrip("\t"), None)
         anchor.addnext(p)

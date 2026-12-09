@@ -128,12 +128,15 @@ def client_logo(base: Path) -> Path | None:
 
 def output_stems(client: str, short: str, when: dt.date) -> tuple[str, str]:
     """File names of the report and the deck. CECP as the analysts name it:
-    "<Full Client Name>_CECP_CAS_-_Health_Check_Report_Nov_2026"; others "<First>_<SHORT>_..."."""
+    "<Full Client Name>_CECP_CAS_-_Health_Check_Report_Nov_2026", CEGP likewise
+    "<Full Client Name>_CEGP_Health_Check_Report_Nov_2026"; others "<First>_<SHORT>_..."."""
     month = when.strftime("%b_%Y")
+    name = re.sub(r"[^\w.-]+", "_", (client or "Client").strip()).strip("_.") or "Client"
     if short == "CECP":
-        name = re.sub(r"[^\w.-]+", "_", (client or "Client").strip()).strip("_.") or "Client"
         return (f"{name}_CECP_CAS_-_Health_Check_Report_{month}",
                 f"{name}_CECP_CAS_Product_Efficacy_Report_{month}")
+    if short == "CEGP":
+        return f"{name}_CEGP_Health_Check_Report_{month}", f"{name}_CEGP_Product_Efficacy_Report_{month}"
     first = client.split()[0] if client else "Client"
     return (f"{first}_{short}_Health_Check_Report_{month}", f"{first}_{short}_Product_Efficacy_Report_{month}")
 

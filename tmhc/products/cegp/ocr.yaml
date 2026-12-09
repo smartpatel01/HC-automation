@@ -1,0 +1,13 @@
+# ---------------------------------------------------------------------------
+# OCR field specs for Cloud Email Gateway Protection (CEGP). The console
+# screenshots of the first engagements (Teams screen shares, 1366x768) are too
+# small to read the settings reliably, so CEGP is filled in on the website
+# checklist (fill mode "manual"); the detections come from the logs zip.
+# Fields can be added here as screenshots allow (see products/cecp/ocr.yaml).
+# ---------------------------------------------------------------------------
+ocr:
+  stretch: [20, 90]
+  scale: 3
+  checkbox_style: fill
+
+fields: {}

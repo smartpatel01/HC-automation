@@ -1,0 +1,91 @@
+# Row map for the Cloud Email Gateway Protection (CEGP) report template (see
+# products/sep/tools/row_map.yaml for the format). One settings table - the
+# "CEGP Health Check Overview" - rows count from 0 = table header.
+tables:
+  - 1: license.expiry
+    2: cegp.dashboard
+    3: cegp.domains
+    # Inbound Protection: Virus Policy
+    5: cegp.ib.virus.policies
+    6: cegp.ib.virus.recipients
+    7: cegp.ib.virus.exceptions
+    9: cegp.ib.virus.cleanable
+    10: cegp.ib.virus.mass
+    11: cegp.ib.virus.nomass
+    13: cegp.ib.virus.pml
+    14: cegp.ib.virus.collect
+    16: cegp.ib.virus.va
+    17: cegp.ib.virus.va_macro
+    18: cegp.ib.virus.action
+    20: cegp.ib.virus.pwd
+    # Scan Exceptions
+    22: cegp.ib.exc.files
+    23: cegp.ib.exc.ratio
+    24: cegp.ib.exc.layers
+    25: cegp.ib.exc.size
+    26: cegp.ib.exc.office_files
+    27: cegp.ib.exc.office_ratio
+    28: cegp.ib.exc.malformed
+    29: cegp.ib.exc.va
+    30: cegp.ib.exc.va_quota
+    # Inbound Protection: Spam Filtering
+    32: cegp.ib.spam.policies
+    33: cegp.ib.spam.spam
+    34: cegp.ib.spam.bec
+    35: cegp.ib.spam.phish
+    36: cegp.ib.spam.wrs
+    37: cegp.ib.spam.social
+    38: cegp.ib.spam.unusual
+    39: cegp.ib.spam.graymail
+    40: cegp.ib.spam.toc
+    41: cegp.ib.spam.hpu
+    42: cegp.ib.spam.hpd
+    43: cegp.ib.spam.toc_actions
+    44: cegp.ib.spam.antispoof
+    # Inbound Protection: Domain-based Authentication
+    46: cegp.ib.spf
+    47: cegp.ib.dkim
+    48: cegp.ib.dmarc
+    # Inbound Protection: Connection Filtering
+    50: cegp.ib.approved
+    51: cegp.ib.blocked
+    53: cegp.ib.envelope
+    54: cegp.ib.header
+    55: cegp.ib.iprep
+    56: cegp.ib.iprep_lists
+    # Inbound Protection: Content Filtering
+    58: cegp.ib.cf.policies
+    59: cegp.ib.cf.rules
+    # Inbound Protection: Correlated Intelligence
+    61: cegp.ib.ci.policies
+    62: cegp.ib.ci.risks
+    63: cegp.ib.ci.anomalies
+    64: cegp.ib.ci.action
+    65: cegp.ib.ransomware
+    66: cegp.ib.dha
+    # Outbound Protection
+    68: cegp.ob.virus
+    70: cegp.ob.spam
+    72: cegp.ob.dkim
+    73: cegp.ob.dmarc
+    75: cegp.ob.cf
+    77: cegp.ob.dlp
+    79: cegp.ob.tls
+    80: cegp.ob.tls_domains
+    # Quarantine: Message Permissions
+    82: cegp.q.dba
+    83: cegp.q.virus
+    84: cegp.q.spam
+    85: cegp.q.ci
+    86: cegp.q.cf
+    87: cegp.q.dlp
+    # Reports Frequency
+    89: cegp.rep.daily
+    90: cegp.rep.weekly
+    91: cegp.rep.monthly
+    92: cegp.rep.quarterly
+    # Administration
+    94: cegp.adm.integration
+    95: cegp.adm.directory
+    96: cegp.adm.recovery
+    97: cegp.adm.continuity

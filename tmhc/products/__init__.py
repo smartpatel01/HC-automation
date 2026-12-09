@@ -39,13 +39,14 @@ HERE = Path(__file__).resolve().parent
 
 @dataclass(frozen=True)
 class Product:
-    short: str                     # SEP / SWP / CECP - tabs, file names, profile folders
+    short: str                     # SEP / SWP / CECP / CEGP - tabs, file names, profile folders
     name: str                      # the product name in profiles and reports
     rules: str                     # rule-pack name kept in profiles (options.rules)
     exec_label: str = ""           # product name in the executive summary table
     # latest agent builds the website asks for: (profile key, label, example)
     build_fields: tuple = field(default_factory=tuple)
     aliases: tuple = field(default_factory=tuple)     # other names the product went by
+    fill: str = "ocr"              # how settings are filled by default: "ocr" (screenshots) or "manual"
 
     @property
     def folder(self) -> Path:
@@ -85,6 +86,9 @@ PRODUCTS: "OrderedDict[str, Product]" = OrderedDict((p.short, p) for p in [
     Product("CECP", "Cloud Email and Collaboration Protection", "cecp",
             exec_label="TrendAI Cloud Email and Collaboration Protection",
             aliases=("cas", "cloud app security", "email and collaboration")),
+    Product("CEGP", "Cloud Email Gateway Protection", "cegp",
+            exec_label="TrendAI Cloud Email Gateway Protection",
+            aliases=("email gateway", "email security", "tmems"), fill="manual"),
 ])
 DEFAULT = PRODUCTS["SEP"]
 

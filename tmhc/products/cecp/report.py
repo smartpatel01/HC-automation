@@ -248,19 +248,32 @@ def _para_text(p) -> str:
 
 
 def fill_detections(doc, hc: HealthCheck) -> None:
+    from . import exports as cecp_exports
+    m = hc.metrics
+    write_detections(doc, hc, overall_marker="Over-all Threat Detection summary",
+                     overall_title=threat_chart_title(m), order=section_order(m.get("threats") or {}),
+                     charts=threat_charts, count_line=lambda t, i: cecp_exports.count_sentence(t, i, m),
+                     action_lines=cecp_exports.action_lines)
+
+
+def write_detections(doc, hc: HealthCheck, overall_marker: str, overall_title: str, order: list[str],
+                     charts, count_line, action_lines, heading=lambda t: f"{t} Detections") -> None:
+    """The overall chart after `overall_marker`, then one block per threat type from the
+    template's prototypes ({{THREAT_HEADING}} / {{THREAT_COUNT}} / {{THREAT_PIC}} /
+    {{THREAT_ACTION}}): heading, count sentence, charts, closing line(s)."""
     import io
 
     from docx.text.paragraph import Paragraph
 
     from ...render.charts import dark_bar_png, dark_pie_png
-    from . import exports as cecp_exports
+    from ...render.docx_utils import _fill_paragraph
 
     m = hc.metrics
     counts = sorted((m.get("threat_counts") or {}).items(), key=lambda kv: -kv[1])
     if counts:
-        png = dark_bar_png(threat_chart_title(m), counts)
+        png = dark_bar_png(overall_title, counts)
         if png:
-            _replace_picture_after(doc, "Over-all Threat Detection summary", png)
+            _replace_picture_after(doc, overall_marker, png)
 
     body = doc.element.body
     protos = {}
@@ -273,7 +286,6 @@ def fill_detections(doc, hc: HealthCheck) -> None:
     head, count, pic, action = (protos[k] for k in ("{{THREAT_HEADING}}", "{{THREAT_COUNT}}",
                                                     "{{THREAT_PIC}}", "{{THREAT_ACTION}}"))
     anchor = head.getprevious()
-    from ...render.docx_utils import _fill_paragraph
 
     def put(proto, text):
         nonlocal anchor
@@ -284,15 +296,14 @@ def fill_detections(doc, hc: HealthCheck) -> None:
         return el
 
     threats = m.get("threats") or {}
-    order = section_order(threats)
     if not order:
         put(count, f"No threats were detected from {m.get('period_from', 'N/A')} to {m.get('period_to', 'N/A')}."
             if m.get("period_from") else "No detection log was provided.")
     for ttype in order:
         info = threats[ttype]
-        put(head, f"{ttype} Detections")
-        put(count, cecp_exports.count_sentence(ttype, info, m))
-        for title, items, vertical in threat_charts(ttype, info):
+        put(head, heading(ttype))
+        put(count, count_line(ttype, info))
+        for title, items, vertical in charts(ttype, info):
             png = dark_pie_png(title, items) if vertical is None else dark_bar_png(title, items, vertical=vertical)
             if not png:
                 continue
@@ -302,7 +313,7 @@ def fill_detections(doc, hc: HealthCheck) -> None:
             anchor.addnext(el)
             anchor = el
             Paragraph(el, doc._body).add_run().add_picture(io.BytesIO(png), width=CHART_WIDTH)
-        for line in cecp_exports.action_lines(ttype, info):
+        for line in action_lines(ttype, info):
             put(action, line)
     for p in (head, count, pic, action):
         body.remove(p)

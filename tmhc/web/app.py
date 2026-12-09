@@ -49,7 +49,8 @@ COOKIE = "tmhc_session"
 EVIDENCE_EXT = {".docx", ".zip", ".csv", ".cmpolicy", ".xml"}
 # products with a rule pack: tab id -> (product name, rule pack). More as packs are added.
 # the products (tabs) of the console - each one is a folder in tmhc/products
-PRODUCT_INFO = OrderedDict((p.short, {"name": p.name, "rules": p.rules}) for p in products.PRODUCTS.values())
+PRODUCT_INFO = OrderedDict((p.short, {"name": p.name, "rules": p.rules, "fill": p.fill})
+                           for p in products.PRODUCTS.values())
 PRODUCTS = [v["name"] for v in PRODUCT_INFO.values()]
 BUILD_RE = re.compile(r"\d+\.\d+\.\d+(\.\d+)?")
 # latest-build settings per product: (form/profile key, label, example)
@@ -263,7 +264,7 @@ def _profile_from_form(form: dict, cfg: dict, ev: dict, old: Optional[dict] = No
     prof["options"] = dict(old.get("options") if old and old.get("options") else (cfg.get("options") or {"reader": "ocr"}))
     prof["options"]["rules"] = PRODUCT_INFO[short]["rules"]
     # how the settings are filled: from the screenshots (OCR) or by hand on "Fill in settings"
-    fill = str(form.get("fill_mode") or prof["options"].get("fill") or "ocr").lower()
+    fill = str(form.get("fill_mode") or prof["options"].get("fill") or PRODUCT_INFO[short]["fill"]).lower()
     fill = "manual" if fill == "manual" else "ocr"
     prof["options"]["fill"] = fill
     if fill == "manual":
@@ -548,7 +549,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                 "location": d.get("location", "Remotely"),
                 "customer_attendance": d.get("customer_attendance", "Console Access"),
                 "trend_attendance": d.get("trend_attendance", d.get("prepared_by", "")),
-                "report_date": dt.date.today().isoformat()}
+                "report_date": dt.date.today().isoformat(), "fill_mode": PRODUCT_INFO[short]["fill"]}
         for fields in BUILD_FIELDS.values():
             for key, _, _ in fields:
                 form[key] = d.get(key, "")
@@ -962,6 +963,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         return render(request, "checklist.html", url=_job_url(folder), first=first, rest=rest, blanks=blanks,
                       services=choices_, chosen=chosen, cards=cards, manual=manual,
                       built=(folder / ".not_captured.json").exists(), st=client_status(folder),
+                      still=sum(1 for r in rows if r["key"] in missing and not r["deployed"]),
                       prof=prof, quarter=quarter_of(prof), short=product_short(prof), active="clients")
 
     @app.post("/r/{client}/{job}/checklist")

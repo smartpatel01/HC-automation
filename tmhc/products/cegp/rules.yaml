@@ -1,0 +1,176 @@
+# ---------------------------------------------------------------------------
+# Rule pack: TrendAI Cloud Email Gateway Protection (CEGP, formerly Trend Micro
+# Email Security / TMEMS) health check.
+#
+# One overview table, row for row as in the analysts' Nov 2026 reports
+# (report_template.docx, tools/row_map.yaml). The settings are filled in on the
+# website checklist (dropdowns); the detections come from the logs zip.
+#
+# Gap table: general gaps first, then "Inbound Protection:" (cegp.ib.*) and
+# "Outbound Protection:" (cegp.ob.*) - plugin.py groups them. gap_rank orders
+# the gaps inside a group (the analysts list domain authentication first).
+# ---------------------------------------------------------------------------
+
+meta:
+  product: Cloud Email Gateway Protection
+  short: CEGP
+
+server:
+  title: CEGP Health Check Overview
+  groups:
+    - heading: General
+      rows:
+        # an expired licence is in the executive summary, not in the gap table
+        - {component: License, recommended: Valid, key: license.expiry, check: date_future, no_rec: true}
+        # for the executive summary only (not rows of the table)
+        - {component: License name, recommended: "", key: license.product, check: info, show: false,
+           choices: ["Email and Collaboration Security - Essentials", "Email and Collaboration Security - Advanced"]}
+        - {component: Flex credits remaining (%), recommended: "", key: cegp.credits, check: info, show: false}
+        - {component: Dashboard Settings, recommended: Enabled, key: cegp.dashboard, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Domains, recommended: Count of Domains Enabled, key: cegp.domains, check: info}
+
+    - heading: "Inbound Protection: Virus Policy"
+      rows:
+        - {component: Number of Policy, recommended: Active numbers, key: cegp.ib.virus.policies, check: info}
+        - {component: Recipients & Senders, recommended: All Users, key: cegp.ib.virus.recipients, check: {contains: [My Organization]}, fail: info,
+           choices: ["To: My Organization From: Anyone", "To: specific domains / users From: Anyone"]}
+        - {component: Exceptions, recommended: "No Senders/Recipients’ exceptions", key: cegp.ib.virus.exceptions, check: info, choices: [Configured, Not Configured]}
+        - {component: Cleanable Malware or Malicious Code, recommended: Enable, key: cegp.ib.virus.cleanable, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Uncleanables with mass-mailing behavior, recommended: Enable, key: cegp.ib.virus.mass, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Uncleanables without mass-mailing behavior, recommended: Enable, key: cegp.ib.virus.nomass, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Enable Predictive Machine Learning, recommended: Enable, key: cegp.ib.virus.pml, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Allow Trend Micro to collect suspicious files, recommended: Enable, key: cegp.ib.virus.collect, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Submit suspicious files to Virtual Analyzer, recommended: Enabled and Severity level, key: cegp.ib.virus.va, check: enabled, choices: [Enabled, Disabled]}
+        - {component: "Submit suspicious JSE/VBE, QR-code and macro files", recommended: Enable, key: cegp.ib.virus.va_macro, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Action, recommended: Delete or Quarantine, key: cegp.ib.virus.action, check: {contains: [Quarantine, Delete]},
+           choices: [Quarantine, Delete, Pass, Clean]}
+        - {component: Enable File password Analysis, recommended: Enable, key: cegp.ib.virus.pwd, check: enabled,
+           choices: [Enabled, Enabled without password, Disabled], choice_values: {Enabled: true, Enabled without password: true, Disabled: false}}
+
+    - heading: "Inbound Protection: Scan Exceptions"
+      rows:
+        - {component: Number of files in a compressed file, recommended: As required, key: cegp.ib.exc.files, check: info, choices: &exc [Bypass, Quarantine, Delete]}
+        - {component: Decompression ratio, recommended: As required, key: cegp.ib.exc.ratio, check: info, choices: *exc}
+        - {component: Decompression layers, recommended: As required, key: cegp.ib.exc.layers, check: info, choices: *exc}
+        - {component: Size of Decompressed file, recommended: As required, key: cegp.ib.exc.size, check: info, choices: *exc}
+        - {component: Office 2007 353 subfiles, recommended: As required, key: cegp.ib.exc.office_files, check: info, choices: *exc}
+        - {component: Office 2007 decompression ratio, recommended: As required, key: cegp.ib.exc.office_ratio, check: info, choices: *exc}
+        - {component: Malformed messages, recommended: As required, key: cegp.ib.exc.malformed, check: info, choices: *exc}
+        - {component: Virtual Analyzer scan exception, recommended: As required, key: cegp.ib.exc.va, check: info, choices: *exc}
+        - {component: Virtual Analyzer submission quota, recommended: As required, key: cegp.ib.exc.va_quota, check: info, choices: *exc}
+
+    - heading: "Inbound Protection: Spam Filtering – Spam or Phish"
+      rows:
+        - {component: Number of Policies, recommended: Active numbers, key: cegp.ib.spam.policies, check: info}
+        - {component: Enable Spam, recommended: Enable, key: cegp.ib.spam.spam, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Enable Business Email Compromise, recommended: Enable, key: cegp.ib.spam.bec, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Enable Phish and other suspicious content, recommended: Enable, key: cegp.ib.spam.phish, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Enable Web Reputation, recommended: Enable, key: cegp.ib.spam.wrs, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Enable Social Engineering Attack, recommended: Enable, key: cegp.ib.spam.social, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Unusual Signal, recommended: Enable, key: cegp.ib.spam.unusual, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Newsletter or spam-like Policy, recommended: Configured for Graymails, key: cegp.ib.spam.graymail, check: configured,
+           choices: [Configured, Not Configured]}
+        - {component: Web Reputation - Time-of-Click, recommended: Enabled - for all URLs that have not been tested by Trend Micro, key: cegp.ib.spam.toc,
+           check: {contains: [Enabled]}, choices: ["Enabled - Apply to URLs marked by Web Reputation Services as possible security risks",
+                                                  "Enabled - Apply to all URLs", Disabled]}
+        - {component: High Profile Users for BEC Filter, recommended: Configured, key: cegp.ib.spam.hpu, check: configured, choices: [Configured, Not Configured]}
+        - {component: High Profile domains for cousin domains, recommended: Configured, key: cegp.ib.spam.hpd, check: configured, gap_rank: 20,
+           choices: [Configured, Not Configured],
+           gap: "**High Profile Domains** are not configured, it is recommended to add and configure the same to effectively detect and block phishing and Business Email Compromise (BEC) attacks by identifying and preventing emails from look-alike or cousin domains that mimic legitimate high-profile domains, thereby safeguarding sensitive information and maintaining email integrity."}
+        - {component: Time-of-Click actions, recommended: "- Dangerous: Block\n- Highly Suspicious: Block\n- Suspicious: Warn\n- Untested: Warn",
+           key: cegp.ib.spam.toc_actions, check: {contains: ["Dangerous: Block"]}}
+        - {component: Anti-spoof Policy, recommended: Configured with same domain (filter emails coming from your own domain), key: cegp.ib.spam.antispoof,
+           check: configured, choices: [Configured, Not Configured]}
+
+    - heading: "Inbound Protection: Domain-based Authentication"
+      rows:
+        - {component: SPF configured with a policy to track, recommended: Enabled - with a track policy for SoftFail - Publish SPF record in DNS,
+           key: cegp.ib.spf, check: {in: ["Configured (Quarantine)"]}, gap_rank: 10,
+           choices: ["Configured (Quarantine)", "Configured (Do not intercept)", "Configured (Quarantine & Do not intercept)", Not Configured],
+           gap: {"configured (do not intercept)": "**SPF** in Domain-Based Authentication is enabled with action set as “**Do Not Intercept messages**” and it is recommended to set the action as “**Quarantine**” to ensure that emails failing SPF checks are isolated, preventing potentially malicious or spoofed messages from reaching users' inboxes, thereby enhancing overall security and maintaining the integrity of email communications by blocking unauthorized senders. Also configure the SPF for other domains as well.",
+                 "configured (quarantine & do not intercept)": "**SPF** in Domain-Based Authentication is enabled, but some action set as “**Do Not Intercept messages**” and it is recommended to set the action as “**Quarantine**” to ensure that emails failing SPF checks are isolated, preventing potentially malicious or spoofed messages from reaching users' inboxes, thereby enhancing overall security and maintaining the integrity of email communications by blocking unauthorized senders. Also configure the SPF for other domains as well."}}
+        - {component: DKIM Verification, recommended: Enable, key: cegp.ib.dkim, check: {in: ["Configured (Quarantine)"]}, gap_rank: 11,
+           choices: ["Configured (Quarantine)", "Configured (Do not intercept)", "Default Configured (Quarantine)", "Default Configured (Do not intercept)", Not Configured],
+           fail: {"default configured (quarantine)": info, _: concern},
+           gap: {"configured (do not intercept)": "**DKIM Verification** in Domain-Based Authentication is enabled with the action set to “**Do Not Intercept Messages.**” It is recommended to configure the action as “**Quarantine**” to isolate emails that fail DKIM authentication checks, preventing potentially spoofed or unauthorized emails from reaching users' inboxes.",
+                 "default configured (do not intercept)": "**DKIM Verification** in Domain-Based Authentication is enabled with the action set to “**Do Not Intercept Messages.**” It is recommended to configure the action as “**Quarantine**” to isolate emails that fail DKIM authentication checks, preventing potentially spoofed or unauthorized emails from reaching users' inboxes. Additionally, the **{m.domain}** domain is currently using the default DKIM configuration. It is recommended to configure a separate DKIM setting for this domain to ensure proper email authentication.",
+                 "default configured (quarantine)": "The **{m.domain}** domain is currently using the default DKIM configuration. It is recommended to configure a separate DKIM setting for this domain to ensure proper email authentication."}}
+        - {component: DMARC, recommended: Enable, key: cegp.ib.dmarc, check: {in: ["Configured (Quarantine)", Configured]}, gap_rank: 12,
+           choices: ["Configured (Quarantine)", "Configured (Quarantine / Reject actions: Do not intercept)", "Configured (Do not intercept)", "Default Configured (Quarantine)", "Default Configured (Do not intercept)", Not Configured],
+           fail: {"default configured (quarantine)": info, "configured (quarantine / reject actions: do not intercept)": info, _: concern},
+           gap: {"configured (quarantine / reject actions: do not intercept)": "For **DMARC**, the Domain-Based Authentication action for “**Quarantine**” and “**reject**” is set to “**Do not intercept messages**”. It is recommended to change these actions to “**Quarantine**” to prevent potentially spoofed or unauthorized emails from being delivered to user inboxes and enhance overall email security.",
+                 "configured (do not intercept)": "**DMARC Verification** in Domain-Based Authentication is enabled with the action set to “**Do Not Intercept Messages.**” It is recommended to configure the action as “**Quarantine**” to isolate emails that fail DMARC authentication checks, preventing potentially spoofed or unauthorized emails from reaching users' inboxes.",
+                 "default configured (do not intercept)": "**DMARC Verification** in Domain-Based Authentication is enabled with the action set to “**Do Not Intercept Messages.**” It is recommended to configure the action as “**Quarantine**” to isolate emails that fail DMARC authentication checks, preventing potentially spoofed or unauthorized emails from reaching users' inboxes. Additionally, the **{m.domain}** domain is using the default DMARC configuration. It is recommended to configure a separate DMARC setting for this domain to ensure proper email authentication and enforcement.",
+                 "default configured (quarantine)": "The **{m.domain}** domain is using the default DMARC configuration. It is recommended to configure a separate DMARC setting for this domain to ensure proper email authentication and enforcement."}}
+
+    - heading: "Inbound Protection: Connection Filtering"
+      rows:
+        - {component: "Sender Filters: Approved List", recommended: Minimized and no internal emails/domains, key: cegp.ib.approved, check: info, choices: [Configured, Not Configured]}
+        - {component: "Sender Filters: Blocked List", recommended: Only add confirmed spammers, key: cegp.ib.blocked, check: info, choices: [Configured, Not Configured]}
+        - {component: Envelope Address, recommended: Enable, key: cegp.ib.envelope, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Message Header Address, recommended: Enable, key: cegp.ib.header, check: enabled, choices: [Enabled, Disabled]}
+        - {component: IP Reputation, recommended: Configured carefully based on your organization, key: cegp.ib.iprep, check: {contains: [Configured]},
+           choices: [Configured with level 1, Configured with level 2, Configured with level 3, Configured with level 4, Not Configured]}
+        - {component: "IP Reputation Settings: KSSL, DUL and ETL", recommended: Enable all lists, key: cegp.ib.iprep_lists, check: {not_contains: [Disabled]},
+           choices: ["KSSL: Enabled\nDUL: Enabled\nETL: Enabled", "Some lists disabled"]}
+
+    - heading: "Inbound Protection: Content Filtering"
+      rows:
+        - {component: Number of Policies, recommended: Active numbers, key: cegp.ib.cf.policies, check: info}
+        - {component: Rules, recommended: Configured, key: cegp.ib.cf.rules, check: info}
+
+    - heading: "Inbound Protection: Correlated Intelligence"
+      rows:
+        - {component: Policies Enabled, recommended: As Required, key: cegp.ib.ci.policies, check: info}
+        - {component: CI Security Risks, recommended: Enable, key: cegp.ib.ci.risks, check: enabled, choices: [Enabled, Disabled]}
+        - {component: CI Anomalies, recommended: Enable, key: cegp.ib.ci.anomalies, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Action Set, recommended: As Required, key: cegp.ib.ci.action, check: info,
+           choices: [Do not Intercept Messages, Bypass, Quarantine, "Bypass, Quarantine"]}
+        - {component: Ransomware Protection, recommended: IP Reputation, Spam and Phish policy, blocked file types and macro scanning, key: cegp.ib.ransomware,
+           check: enabled, choices: [Enabled, Disabled]}
+        - {component: Prevent backscatter spam and Directory Harvest Attacks (DHA), recommended: Enable Directory Management, key: cegp.ib.dha,
+           check: info, choices: [Enabled, Disabled]}
+
+    - heading: "Outbound Protection"
+      rows:
+        - {component: "Virus Policy: Global Outbound policy", recommended: Enable, key: cegp.ob.virus, check: enabled, choices: [Enabled, Disabled]}
+        - {component: "Spam or Phish Policy: Global Outbound policy", recommended: Enabled - do not intercept, key: cegp.ob.spam, check: {contains: [Enabled]},
+           choices: [Enabled, Enabled (Default), Disabled]}
+        - {component: DKIM Signing, recommended: Enable, key: cegp.ob.dkim, check: enabled, gap_rank: 10, choices: [Enabled, Disabled],
+           gap: "**DKIM signing** for outbound is disabled. It is recommended to enable DKIM signing to authenticate outgoing emails, protect message integrity, and reduce the risk of spoofing."}
+        - {component: DMARC record check, recommended: Enable, key: cegp.ob.dmarc, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Outbound Content Filtering, recommended: "Enable\nAction: don't intercept and encrypt", key: cegp.ob.cf, check: enabled, fail: info, gap_rank: 11,
+           choices: [Enabled, Disabled],
+           gap: "**Content Filtering Policy** is disabled. It is recommended to enable it to monitor and control email content, helping prevent the transmission of inappropriate, unwanted, or sensitive information to external recipients."}
+        - {component: DLP Policy, recommended: Configure, key: cegp.ob.dlp, check: info, choices: [Configured, Not configured]}
+        - {component: Domain TLS Peers, recommended: Security Level, key: cegp.ob.tls, check: info, choices: [Opportunistic, Mandatory, Mandatory (Trusted)]}
+        - {component: Number of domains added, recommended: "", key: cegp.ob.tls_domains, check: info}
+
+    - heading: "Quarantine: Message Permissions"
+      rows:
+        - {component: Domain-based Authentication, recommended: <Quarantine Reason>, key: cegp.q.dba, check: {not_contains: [Do not intercept]}, no_rec: true,
+           fail: {"do not intercept messages": concern, _: info},
+           choices: [Quarantine, Do not intercept Messages, Quarantine & Do not intercept Messages]}
+        - {component: Virus Scan, recommended: <Quarantine Reason>, key: cegp.q.virus, check: {contains: [Quarantine, Delete]}, choices: [Quarantine, Delete, Bypass]}
+        - {component: Spam Filtering, recommended: <Quarantine Reason>, key: cegp.q.spam, check: {contains: [Quarantine, Delete]},
+           choices: [Quarantine, Quarantine & insert stamp, Delete, Bypass]}
+        - {component: Correlated Intelligence, recommended: <Quarantine Reason>, key: cegp.q.ci, check: info, choices: [Quarantine, Bypass, Bypass & Quarantine]}
+        - {component: Content Filtering, recommended: <Quarantine Reason>, key: cegp.q.cf, check: {contains: [Quarantine, Delete]},
+           choices: [Quarantine, Quarantine & Bypass, Bypass]}
+        - {component: DLP, recommended: <Quarantine Reason>, key: cegp.q.dlp, check: info, choices: [N/A, Quarantine, Bypass]}
+
+    - heading: Reports Frequency
+      rows:
+        - {component: Daily, recommended: Configure, key: cegp.rep.daily, check: configured, fail: info, choices: [Configured, Not Configured]}
+        - {component: Weekly, recommended: Configure, key: cegp.rep.weekly, check: configured, fail: info, choices: [Configured, Not Configured]}
+        - {component: Monthly, recommended: Configure, key: cegp.rep.monthly, check: configured, fail: info, choices: [Configured, Not Configured]}
+        - {component: Quarterly, recommended: Configure, key: cegp.rep.quarterly, check: configured, fail: info, choices: [Configured, Not Configured]}
+
+    - heading: Administration
+      rows:
+        - {component: Service Integration, recommended: Vision One, key: cegp.adm.integration, check: configured, choices: [Configured, Not Configured]}
+        - {component: Directory Management, recommended: Configure, key: cegp.adm.directory, check: info, choices: [Configured, Not Configured]}
+        - {component: Email Recovery, recommended: Enable, key: cegp.adm.recovery, check: enabled, choices: [Enabled, Disabled]}
+        - {component: Email Continuity, recommended: Enable (Advance license), key: cegp.adm.continuity, check: enabled, fail: info, gap_rank: 5,
+           choices: [Enabled, Disabled],
+           gap: "**Email Continuity** is disabled. Recommended to enable it to keep email service available during server outages and restore missed emails once the server is back online."}

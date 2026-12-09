@@ -9,7 +9,7 @@ HOOKS = ("load_exports", "derive", "findings", "prepare_report", "fill_gaps", "r
 
 
 def test_every_product_has_its_files_and_hooks():
-    assert list(products.PRODUCTS) == ["SEP", "SWP", "CECP"]
+    assert list(products.PRODUCTS) == ["SEP", "SWP", "CECP", "CEGP"]
     for p in products.PRODUCTS.values():
         for f in (p.rules_file, p.ocr_file, p.report_template, p.efficacy_template):
             assert f.exists(), f

@@ -39,6 +39,7 @@ def _exec_slide_levels(deck: Deck, label: str, findings: list[str]) -> None:
         for p in paras:
             body.remove(p)
         for line in findings or ["No findings."]:
+            line = line[3:] if line.startswith("## ") else line         # group heading: a main bullet
             p = copy.deepcopy(protos[1] if line.startswith("\t") else protos[0])
             _fill_para(p, line.lstrip("\t"))
             body.append(p)
@@ -60,11 +61,11 @@ def _chart(slide, placeholder: str, title: str, items, vertical) -> None:
         bar_chart(slide, placeholder, title, items)
 
 
-def _grouped_findings_slides(deck: Deck, gaps) -> None:
+def _grouped_findings_slides(deck: Deck, gaps, name_single_policy: bool = True) -> None:
     """One table: gap rows with sub-heading rows; a heading is repeated when its
     gaps continue on the next slide."""
     from .report import GAP_HEADER, single_policy_gaps
-    label, gaps = single_policy_gaps(list(gaps))
+    label, gaps = single_policy_gaps(list(gaps)) if name_single_policy else (None, list(gaps))
     items = [("heading" if g.heading else "findings", g.text) for g in gaps]
     if not items:
         return
