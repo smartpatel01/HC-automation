@@ -113,6 +113,14 @@ done in one step is lost if something goes wrong in the next.
 4. **Download report** / **presentation** (and the review workbook). In Word,
    accept the prompt to update the table of contents.
 
+**Light / dark:** the button in the top bar switches the website between a
+light and a dark theme (kept in that browser; the first time it follows the
+computer's setting).
+
+**Zip passwords:** a protected logs zip is tried with the report's password,
+the one in *Settings*, then `novirus`; if none opens it, the report page asks
+for it and keeps it for that report.
+
 **Pages:** *Dashboard* (counts, and every report per product tab with live
 status), *Clients* (one card per client; open one to see all its reports by
 quarter, newest first), *Settings*. Each client has its own folder and each

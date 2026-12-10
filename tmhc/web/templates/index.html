@@ -1,16 +1,28 @@
 {% extends "base.html" %}
 {% block crumbs %}Dashboard{% endblock %}
 {% block body %}
-<div class="head"><div><h1>Dashboard</h1><p class="sub">Reports are built on this server. A build keeps running while you work on other pages &ndash; progress shows bottom right.</p></div>
-<div style="display:flex;gap:8px;flex-wrap:wrap">{% if tab == 'CECP' %}<a class="btn ghost" href="/cecp/services">Service tables</a>{% endif %}<a class="btn" href="/new">+ New report</a></div></div>
+<section class="hero-dash">
+<div class="hero-text"><div class="eyebrow">{{ greeting }}{% if user %}, {{ user }}{% endif %}</div><h1>Health check reports</h1>
+<p>Built on this server &ndash; a build keeps running while you work on other pages; progress shows bottom right.</p></div>
+<div class="hero-side"><a class="btn hero-btn" href="/new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New report</a>
+{% if tab == 'CECP' %}<a class="btn hero-ghost" href="/cecp/services">Service tables</a>{% endif %}
+<div class="hero-q">{{ stats.quarter }} &middot; {{ stats.this_quarter }} report{{ 's' if stats.this_quarter != 1 }} this quarter</div></div>
+</section>
 <div class="stats">
-<div class="stat"><span>Clients</span><b>{{ stats.clients }}</b></div>
-<div class="stat t"><span>Reports in {{ stats.quarter }}</span><b>{{ stats.this_quarter }}</b><div class="muted small-text">{{ stats.reports }} in total</div></div>
-<div class="stat a"><span>Building now</span><b id="stat-active">{{ stats.active }}</b></div>
-<div class="stat a"><span>Need attention</span><b>{{ stats.attention }}</b><div class="muted small-text">failed, or settings not captured</div></div>
+<div class="stat"><i class="ico navy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></i><div><span>Clients</span><b>{{ stats.clients }}</b></div></div>
+<div class="stat t"><i class="ico teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg></i><div><span>Reports</span><b>{{ stats.reports }}</b><div class="muted small-text">{{ stats.this_quarter }} in {{ stats.quarter }}</div></div></div>
+<div class="stat a"><i class="ico amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.2-8.56"/><path d="M21 3v6h-6"/></svg></i><div><span>Building now</span><b id="stat-active">{{ stats.active }}</b></div></div>
+<div class="stat r"><i class="ico red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg></i><div><span>Need attention</span><b>{{ stats.attention }}</b><div class="muted small-text">failed, or settings not captured</div></div></div>
 </div>
-<div class="tabs">{% for k, v in tabs.items() %}<a class="tab {{ 'on' if k==tab }}" href="/?tab={{ k }}">{{ k }} <span class="long">{{ v.name }}</span> <span class="count">{{ counts[k] }}</span></a>{% endfor %}</div>
-<div class="card flush">{% if rows %}<table><thead><tr><th>Client</th><th>Quarter</th><th>Prepared by</th><th style="width:230px">Status</th><th>Updated</th><th class="right">Download</th></tr></thead><tbody>
+<div class="prod-grid">{% for k, v in tabs.items() %}{% set pr = prod[k] %}
+<a class="prod {{ 'on' if k == tab }}" href="/?tab={{ k }}"><div class="prod-top"><span class="tag {{ k }}">{{ k }}</span><b>{{ pr.count }}</b></div>
+<div class="prod-name">{{ v.name }}</div>
+<div class="prod-meta">{% if pr.count %}<span class="dotl good">{{ pr.done }} ready</span>{% if pr.building %}<span class="dotl amber">{{ pr.building }} building</span>{% endif %}{% if pr.attention %}<span class="dotl red">{{ pr.attention }} to check</span>{% endif %}
+{% else %}<span class="muted">No reports yet</span>{% endif %}</div>
+{% if pr.latest %}<div class="prod-last">Latest: {{ pr.latest.client }} &middot; {{ pr.latest.updated }}</div>{% endif %}</a>{% endfor %}</div>
+<div class="card flush"><div class="table-head"><h2>{{ tabs[tab].name }} <span class="muted">&middot; {{ counts[tab] }} report{{ 's' if counts[tab] != 1 }}</span></h2>
+<a class="btn ghost small" href="/new?product={{ tab }}">+ New {{ tab }} report</a></div>
+{% if rows %}<table><thead><tr><th>Client</th><th>Quarter</th><th>Prepared by</th><th style="width:230px">Status</th><th>Updated</th><th class="right">Download</th></tr></thead><tbody>
 {% for r in rows %}<tr><td><a href="{{ r.url }}"><b>{{ r.client }}</b></a><div class="muted small-text"><a class="muted" href="/clients/{{ r.client_dir|urlencode }}">all reports of this client &rsaquo;</a></div></td>
 <td class="nowrap">{{ r.quarter }}</td><td>{{ r.prepared_by }}</td><td>{% include "_status.html" %}</td>
 <td class="nowrap muted">{{ r.updated }}</td><td class="right nowrap">{% include "_downloads.html" %}</td></tr>{% endfor %}</tbody></table>

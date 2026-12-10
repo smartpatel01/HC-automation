@@ -192,8 +192,8 @@ def test_tabs_and_swp_upload(site, tmp_path):
     prof = yaml.safe_load(next((inbox / "Acme Servers").glob("SWP Q* */profile.yaml")).read_text())
     assert prof["options"]["rules"] == "swp" and prof["latest_dsa_linux"] == "20.0.3.28120"
     assert "Computers.csv found" in client.get(r.headers["location"]).text
-    swp_tab = client.get("/?tab=SWP").text
-    sep_tab = client.get("/?tab=SEP").text
+    swp_tab = client.get("/?tab=SWP").text.split('class="card flush"')[1]       # the table of the tab
+    sep_tab = client.get("/?tab=SEP").text.split('class="card flush"')[1]
     assert "Acme Servers" in swp_tab and "Acme Servers" not in sep_tab
 
 

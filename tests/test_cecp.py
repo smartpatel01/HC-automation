@@ -256,7 +256,8 @@ def test_cecp_tab_and_upload(site, tmp_path):
     prof = yaml.safe_load(next((inbox / "Acme Mail").glob("CECP Q* */profile.yaml")).read_text())
     assert prof["options"]["rules"] == "cecp"
     assert "detection log found" in client.get(r.headers["location"]).text
-    assert "Acme Mail" in client.get("/?tab=CECP").text and "Acme Mail" not in client.get("/?tab=SEP").text
+    table = lambda t: client.get(f"/?tab={t}").text.split('class="card flush"')[1]       # noqa: E731
+    assert "Acme Mail" in table("CECP") and "Acme Mail" not in table("SEP")
 
 
 # ---------------------------------------------------------------- Gmail / Google Drive (opt-in services)

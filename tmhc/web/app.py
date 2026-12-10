@@ -568,7 +568,18 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                  "active": sum(1 for j in jobs if j["status"] in ("building", "queued")),
                  "attention": sum(1 for j in jobs if j["status"] == "error" or
                                   (j["status"] == "done" and j["pending"]))}
-        return render(request, "index.html", rows=rows, tab=tab, tabs=PRODUCT_INFO, counts=counts,
+        prod = {}
+        for k in PRODUCT_INFO:
+            mine = sorted((j for j in jobs if j["short"] == k), key=lambda j: j["mtime"], reverse=True)
+            prod[k] = {"count": len(mine), "done": sum(1 for j in mine if j["status"] == "done"),
+                       "building": sum(1 for j in mine if j["status"] in ("building", "queued")),
+                       "attention": sum(1 for j in mine if j["status"] == "error" or
+                                        (j["status"] == "done" and j["pending"])),
+                       "latest": mine[0] if mine else None}
+        hour = dt.datetime.now().hour
+        greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
+        return render(request, "index.html", rows=rows, tab=tab, tabs=PRODUCT_INFO, counts=counts, prod=prod,
+                      greeting=greeting,
                       stats=stats, active="dashboard")
 
     # ---------------- clients -----------------------------------------------
