@@ -5,11 +5,14 @@
 <h1>Settings table and recommendations</h1>
 <p class="sub">Settings the policy export and logs don't cover. Values read from screenshots are pre-filled - check them. Fill what you know and save; the report rebuilds by itself. A blank field shows as "Not captured" in the report.
 {% if st.status in ('building','queued') %}<br><b>The report is building now</b> - you can fill and save already; it rebuilds again with your values.{% endif %}</p>
+{% set zip_next = 'settings' %}{% include "_zippw.html" %}
 {% set ex = info[short].settings_exports %}{% if not manual or ex[0] %}
 <div class="card step-up"><h2>{{ 'Upload first' if manual else 'Screenshots and exports' }}</h2>
 <p class="muted" style="margin:0 0 10px">{% if not manual %}The settings are read from the console screenshots{% if ex[0] %} and from {{ ex[0] }}{% endif %}; check the values below after it has built.{% else %}Some rows of the table are filled from {{ ex[0] }} &ndash; upload them, then fill in the rest below.{% endif %}</p>
 {% if request.query_params.get('uploaded') %}<p class="msg ok">Uploaded &ndash; the report is being rebuilt; the values read appear here when it has finished.</p>{% endif %}
-{% if settings_files %}<div class="chips">{% for f in settings_files %}<span class="chip">{{ f.name }} <small class="muted">{{ f.at }}</small></span>{% endfor %}</div>{% endif %}
+{% if request.query_params.get('upload') == 'none' %}<p class="msg warn">Choose a file first, then Upload.</p>{% endif %}
+{% if settings_files %}<table class="files"><thead><tr><th>Uploaded for the settings</th><th>Size</th><th>Uploaded</th><th></th></tr></thead><tbody>
+{% for f in settings_files %}<tr><td>{{ f.name }}</td><td class="nowrap">{{ f.size }}</td><td class="muted nowrap">{{ f.at }}</td><td class="nowrap"><form method="post" action="{{ url }}/evidence/remove" onsubmit="return confirm('Remove {{ f.name|e }}? The report is rebuilt without it.')" style="margin:0"><input type="hidden" name="name" value="{{ f.name }}"><input type="hidden" name="next" value="settings"><button class="btn ghost small">Remove</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}
 <form method="post" action="{{ url }}/evidence" enctype="multipart/form-data" class="actions" data-upload style="margin-top:10px">
 <input type="hidden" name="next" value="settings"><input type="hidden" name="logs_mode" value="add">
 {% if not manual %}<div class="drop" style="flex:1"><label>Screenshots <span class="hint">Word file (.docx) with the console screenshots &ndash; replaces the previous one</span></label><input type="file" name="files" accept=".docx"></div>{% endif %}
@@ -23,18 +26,11 @@
 <p class="muted" style="margin:0 0 12px">Select the services this client uses &ndash; only their tables are shown below and put in the report. Saving with a different selection rebuilds the report with those service tables.</p>
 {% set svc_list = services %}{% set svc_on = chosen %}{% set svc_toggle = true %}{% include "_services.html" %}
 <p class="svc-changed msg warn" hidden style="margin:12px 0 0"><span>Service selection changed &ndash; <b>Save and rebuild report</b> (bottom of the page) to apply it.</span></p></div>{% endif %}
-{% if first %}<div class="card" style="padding:0;border-color:var(--amber)"><div style="padding:14px 16px 4px"><h2 style="margin:0">Not captured in the last report (<span data-count>{{ first|length }}</span>)</h2>
-<p class="muted" style="margin:4px 0 8px">These rows say "Not captured" in the report right now.</p></div><table>
-<tr><th>Setting</th><th>Trend recommended</th><th>Deployed</th><th>Where in the console</th></tr>
-{% set show_context = true %}{% for r in first %}{% set loop_id = 'f' ~ loop.index %}{% include "_clrow.html" %}{% endfor %}{% set show_context = false %}</table></div>
-{% elif built and still %}<p class="msg warn">{{ still }} setting{{ 's' if still != 1 }} still "Not captured" in the last report &ndash; fill them in below.</p>{% elif built %}<p class="msg ok">Nothing is "Not captured" in the last report.</p>{% endif %}
-{% if rest %}<div class="card" style="padding:0"><div style="padding:14px 16px 4px"><h2 style="margin:0">{{ ('General settings' if services else 'All other settings') if first or services else 'All settings' }}</h2></div><table>
-<tr><th>Setting</th><th>Trend recommended</th><th>Deployed</th><th>Where in the console</th></tr>
-{% set ns = namespace(sec='') %}{% for r in rest %}{% if r.section != ns.sec %}{% set ns.sec = r.section %}<tr class="cl-sec"><td colspan="4">{{ r.section }}</td></tr>{% endif %}
-{% set loop_id = 'r' ~ loop.index %}{% include "_clrow.html" %}{% endfor %}</table></div>{% endif %}
-{% for c in cards %}<div class="card svc-table-card" style="padding:0" data-svc="{{ c.id }}"><div style="padding:14px 16px 4px"><div class="svc-g">{{ c.group }}</div><h2 style="margin:0">{{ c.label }} <span class="muted" style="font-weight:400;font-size:13px">&middot; {{ c.rows|length }} settings</span></h2></div><table>
-<tr><th>Setting</th><th>Trend recommended</th><th>Deployed</th><th>Where in the console</th></tr>
-{% set ns = namespace(sec='') %}{% for r in c.rows %}{% if r.section != ns.sec %}{% set ns.sec = r.section %}<tr class="cl-sec"><td colspan="4">{{ r.section }}</td></tr>{% endif %}
-{% set loop_id = c.id ~ loop.index %}{% include "_clrow.html" %}{% endfor %}</table></div>{% endfor %}
+{% set nmiss = layout|map(attribute='rows')|map('selectattr','edit')|map('list')|map('length')|sum %}
+{% if built and still %}<p class="msg warn">{{ still }} setting{{ 's' if still != 1 }} still "Not captured" in the last report &ndash; highlighted in the tables below.</p>{% elif built %}<p class="msg ok">Nothing is "Not captured" in the last report.</p>{% endif %}
+{% if extra %}<div class="card" style="padding:0"><div class="cl-report-head"><div><h2>Also used in the report</h2><div class="muted cl-cap">Licence, names and other details the summary uses</div></div></div><table class="cl-rtable">
+<thead><tr><th>Setting</th><th>Trend Recommended</th><th>Deployed</th><th>Where in the console</th></tr></thead>
+{% for r in extra %}{% set loop_id = 'x' ~ loop.index %}{% include "_clrow.html" %}{% endfor %}</table></div>{% endif %}
+{% for t in layout %}{% set tloop = loop.index %}{% include "_cltable.html" %}{% endfor %}
 <div class="actions step-foot"><button class="btn">Save settings and rebuild report</button><a class="btn ghost" href="{{ url }}/download/checklist">Download as Excel</a>
 <a class="btn navy" style="margin-left:auto" href="{{ url }}">Next: detections and presentation &rarr;</a></div></form>{% endblock %}

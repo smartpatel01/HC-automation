@@ -4,7 +4,8 @@
 {% set step = 1 %}{% set url = '' %}{% include "_steps.html" %}
 <div class="head"><div><h1>New {{ short }} report</h1><p class="sub">{{ info[short].name }}{% if client %} &middot; details copied from this client's last report{% endif %}. Step 1: the client and report details.</p></div>
 <a class="btn ghost" href="/new{{ ('?client=' ~ client|urlencode) if client }}">Change report type</a></div>
-{% if error %}<p class="msg err">{{ error }}</p>{% endif %}
+{% if error %}<div class="msg err"><span>{{ error }}{% if existing_url %} Open it to carry on with its settings and logs, or make a second report for the same quarter.{% endif %}</span>
+{% if existing_url %}<span style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn small" href="{{ existing_url }}/checklist">Open the existing report</a><button class="btn ghost small" form="new-form" name="another" value="1">Make a second report</button></span>{% endif %}</div>{% endif %}
 <form method="post" action="/new" enctype="multipart/form-data" id="new-form">
 {% if sections %}<div class="card"><details open><summary><b>Settings in the {{ short }} report</b> <span class="muted">&ndash; {{ sections|length }} sections, {{ sections|sum(attribute=1) }} rows{% if info[short].fill == 'manual' %}, filled in on <i>Fill in settings</i> after you generate{% endif %}</span></summary>
 <ul class="sec-list">{% for name, n in sections %}<li><span>{{ name }}</span><span class="muted">{{ n }}</span></li>{% endfor %}</ul></details></div>{% endif %}

@@ -1,0 +1,14 @@
+{# the input of one setting (r) - dropdown / text / date / licences / actions #}
+{% if r.actions %}{# one dropdown per threat type; the hidden field gets "Type: Action" lines #}
+<div class="cl-actions" data-actions><input type="hidden" name="v::{{ r.key }}" value="{{ r.deployed }}" data-actions-value>
+{% if r.actions.modes %}<select data-actions-mode class="cl-act-mode"><option value=""></option>{% for md in r.actions.modes %}<option {{ 'selected' if r.actions.mode==md }}>{{ md }}</option>{% endfor %}</select>{% endif %}
+<table class="cl-act-table"{% if r.actions.modes and r.actions.mode != r.actions.modes[-1] %} hidden{% endif %}>{% for t in r.actions.types %}<tr><td>{{ t.name }}</td><td><select data-actions-type="{{ t.name }}"><option value=""></option>{% for o in t.options %}<option {{ 'selected' if t.selected==o }}>{{ o }}</option>{% endfor %}</select></td></tr>{% endfor %}</table></div>
+{% elif r.licences %}{# one line per licence: expiry date + units; the hidden field gets "YYYY-MM-DD (N units); ..." #}
+<div class="cl-lic" data-licences><input type="hidden" name="v::{{ r.key }}" value="{{ r.deployed }}" data-lic-value>
+{% for l in r.licences %}<div class="cl-lic-row" data-lic-row><input type="date" value="{{ l.date }}" data-lic-date><input type="number" min="0" placeholder="units" value="{{ l.units }}" data-lic-units><button type="button" class="btn ghost small" data-lic-del title="Remove this licence">&times;</button></div>{% endfor %}
+<button type="button" class="btn ghost small" data-lic-add>+ Add licence</button></div>
+{% elif r.choices %}<select name="v::{{ r.key }}"><option value=""></option>{% for c in r.choices %}<option {{ 'selected' if r.deployed==c }}>{{ c }}</option>{% endfor %}{% if r.deployed and r.deployed not in r.choices %}<option selected>{{ r.deployed }}</option>{% endif %}</select>
+{% elif r.type == 'date' %}<input type="date" name="v::{{ r.key }}" value="{{ r.deployed[:10] }}">
+{% else %}<input type="text" name="v::{{ r.key }}" value="{{ r.deployed }}" list="dl-{{ loop_id }}" placeholder="{{ 'number' if r.type=='int' else 'pick or type as shown' }}">
+<datalist id="dl-{{ loop_id }}">{% for s in r.suggest %}<option value="{{ s }}">{% endfor %}</datalist>{% endif %}
+

@@ -33,7 +33,8 @@ from fastapi.templating import Jinja2Templates
 
 from .. import checklist as cl
 from .. import products
-from ..cli import LOGO_EXT, RECS_FILE, client_logo, log_entries, saved_recommendations
+from ..cli import (LOGO_EXT, RECS_FILE, client_logo, log_entries, saved_recommendations, zip_password_for,
+                   zip_passwords)
 from ..engine.evaluate import load_rules, rules_for, selected_services, service_choices
 from ..products.cecp.services import chosen_services, service_of, service_tables
 from ..sources import screenshots
@@ -200,6 +201,17 @@ async def _save_logo(up: UploadFile, client_dir: Path) -> Optional[str]:
     return None
 
 
+def _files(form, name: str) -> list:
+    """The files chosen in the form's `name` inputs. An input left empty arrives as an empty
+    string - skipped here (FastAPI's list[UploadFile] would refuse the whole upload)."""
+    return [u for u in form.getlist(name) if hasattr(u, "filename") and u.filename]
+
+
+def _file(form, name: str):
+    got = _files(form, name)
+    return got[0] if got else None
+
+
 async def _save_upload(up: UploadFile, dest: Path) -> int:
     size = 0
     with dest.open("wb") as fh:
@@ -219,8 +231,13 @@ def _go(folder: Path) -> None:
 
 
 # --------------------------------------------------------------------------
+ZIP_PW_NEEDED = ".zip_password_needed.json"     # zips no known password opens - the report page asks
+
+
 def _check_evidence(folder: Path, zip_password: str, short: str = "SEP") -> list[str]:
-    """Quick look at what was uploaded, so problems show up immediately."""
+    """Quick look at what was uploaded, so problems show up immediately. A protected zip is
+    tried with the report's password, the server's, then the usual one; the one that opens
+    it is kept for the report, and if none does the report page asks for it."""
     notes: list[str] = []
     ev = find_evidence(folder)
     if ev.get("screenshots_docx"):
@@ -230,30 +247,49 @@ def _check_evidence(folder: Path, zip_password: str, short: str = "SEP") -> list
             notes.append(f"ok: screenshots file has {n} pictures")
         except zipfile.BadZipFile:
             notes.append("problem: the screenshots file is not a valid Word .docx")
-    else:
-        notes.append("note: no screenshots file - only exports will be used")
+    prof = _read_profile(folder) if (folder / "profile.yaml").exists() else {}
+    saved = str((prof.get("evidence") or {}).get("zip_password") or "")
+    candidates = zip_passwords(saved, zip_password)
     zips = [n for n in log_entries(ev.get("logs")) if n != "."]
     all_names: list[str] = []
+    needed: list[str] = []
+    found = saved
     for zname in zips:
         label = zname if len(zips) > 1 else "logs zip"
         try:
+            pw = zip_password_for(folder / zname, candidates)
+            if pw is None:
+                needed.append(zname)
+                notes.append(f"problem: {zname} is password-protected and none of the saved passwords opens it "
+                             "- enter its password below")
+                continue
+            if pw:
+                found = pw
+                candidates = zip_passwords(pw, *candidates)
             with zipfile.ZipFile(folder / zname) as z:
                 names = z.namelist()
-                enc = [i for i in z.infolist() if i.flag_bits & 0x1]
-                if enc:
-                    z.read(enc[0], pwd=zip_password.encode() if zip_password else None)
             notes.append(f"ok: {label} opened ({len(names)} files)")
             all_names += names
-        except RuntimeError:
-            notes.append(f"problem: {'the ' if len(zips) == 1 else ''}{label} did not open with the server's zip password (Settings)")
         except zipfile.BadZipFile:
             notes.append(f"problem: {zname if len(zips) > 1 else 'the logs file'} is not a valid zip")
+    if prof and found != saved:                         # the password that worked, for this report's builds
+        prof.setdefault("evidence", {})["zip_password"] = found
+        _write_profile(folder, prof)
+    if needed:
+        (folder / ZIP_PW_NEEDED).write_text(json.dumps(needed), encoding="utf-8")
+    else:
+        (folder / ZIP_PW_NEEDED).unlink(missing_ok=True)
     if all_names:
         check = products.get(short).hook("check_logs")      # products/<product>/plugin.py
         notes.extend(check(all_names) if check else [])
-    elif not ev.get("logs"):
-        notes.append("warning: no logs zip - policy rows and agent counts will be missing")
     return notes
+
+
+def _zip_needed(folder: Path) -> list[str]:
+    try:
+        return [z for z in json.loads((folder / ZIP_PW_NEEDED).read_text(encoding="utf-8")) if (folder / z).exists()]
+    except (OSError, ValueError):
+        return []
 
 
 def _profile_from_form(form: dict, cfg: dict, ev: dict, old: Optional[dict] = None) -> dict:
@@ -277,7 +313,8 @@ def _profile_from_form(form: dict, cfg: dict, ev: dict, old: Optional[dict] = No
         prof[key] = form.get(key, "").strip() or d.get(key, "")
     evidence = dict(prof.get("evidence") or {})
     evidence.update(ev)
-    evidence["zip_password"] = d.get("zip_password", "")
+    # a password found for this report's zips stays; otherwise the server's default
+    evidence["zip_password"] = evidence.get("zip_password") or d.get("zip_password", "")
     evidence.setdefault("checklist", "checklist.xlsx")
     prof["evidence"] = evidence
     prof["options"] = dict(old.get("options") if old and old.get("options") else (cfg.get("options") or {"reader": "ocr"}))
@@ -602,12 +639,12 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         return render(request, "new.html", **_new_ctx(c, _new_form(c, short, client), short, None, client))
 
     @app.post("/new")
-    async def new_client(request: Request, screenshots_docx: Optional[UploadFile] = File(None),
-                         logs_zip: list[UploadFile] = File(default=[]),
-                         extra: list[UploadFile] = File(default=[]),
-                         logo: Optional[UploadFile] = File(None)):
+    async def new_client(request: Request):
         c = cfg()
-        form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+        raw = await request.form()
+        form = {k: v for k, v in raw.items() if isinstance(v, str)}
+        screenshots_docx, logo = _file(raw, "screenshots_docx"), _file(raw, "logo")
+        logs_zip, extra = _files(raw, "logs_zip"), _files(raw, "extra")
         name = safe_name(form.get("client_name", ""))
         d = c.get("defaults") or {}
         short = product_short(form.get("product", "SEP"))
@@ -637,10 +674,10 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         client_dir = c["inbox"] / name
         prof_preview = _profile_from_form(form, c, {})
         job_name = safe_name(f"{short} {quarter_of(prof_preview)}")
-        if (client_dir / job_name).exists():
-            from urllib.parse import quote
-            return fail(f"{name} already has a {job_name} report - open it from the client page "
-                        f"(/clients/{quote(name)}) to replace its evidence, or enter a different quarter.")
+        if (client_dir / job_name).exists() and not form.get("another"):
+            ctx = _new_ctx(c, form, short, f"{name} already has a {job_name} report.")
+            ctx["existing_url"] = _job_url(client_dir / job_name)
+            return render(request, "new.html", **ctx)
         staging = c["inbox"] / f".incoming-{secrets.token_hex(4)}"
         staging.mkdir()
         try:
@@ -680,13 +717,14 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         checks = json.loads((folder / ".upload_check.json").read_text()) if (folder / ".upload_check.json").exists() else []
         files = [{"name": p.name, "size": f"{p.stat().st_size / 1048576:.1f} MB", "at": _fmt_time(p.stat().st_mtime)}
                  for p in sorted(folder.iterdir())
-                 if p.is_file() and Path(p.name).suffix.lower() in EVIDENCE_EXT and not p.name.startswith(("~$", "."))]
+                 if p.is_file() and p.suffix.lower() == ".zip" and not p.name.startswith(("~$", "."))]
         others = [j for j in _all_jobs(c["inbox"]) if j["client_dir"] == folder.parent.name and j["job"] != job]
         saved = saved_recommendations(c["inbox"], product_short(prof))
         missing = [m for m in (json.loads((folder / ".missing_recs.json").read_text(encoding="utf-8"))
                                if (folder / ".missing_recs.json").exists() else []) if m.get("key") not in saved]
         return render(request, "client.html", client=client, job=job, url=_job_url(folder), prof=prof, st=st,
                       missing_recs=missing, logo=client_logo(folder), steps=_step_state(folder, prof),
+                      zip_needed=_zip_needed(folder),
                       step=1 if request.query_params.get("step") == "1" else 3,
                       status_txt=status_txt, pending=_pending_count(folder), checks=checks, files=files,
                       outputs=_outputs(folder), products=PRODUCTS, build_fields=BUILD_FIELDS,
@@ -758,10 +796,14 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         return RedirectResponse(_job_url(folder), status_code=303)
 
     @app.post("/r/{client}/{job}/evidence")
-    async def replace_evidence(request: Request, client: str, job: str, files: list[UploadFile] = File(...)):
+    async def replace_evidence(request: Request, client: str, job: str):
         c = cfg()
         folder = _job_dir(c, client, job)
         form = await request.form()
+        files = _files(form, "files")
+        if not files:
+            back = f"{_job_url(folder)}/checklist" if form.get("next") == "settings" else _job_url(folder)
+            return RedirectResponse(f"{back}?upload=none", status_code=303)
         keep_zips = form.get("logs_mode") == "add"          # another part of the logs
         back_to_settings = form.get("next") == "settings"
         ups = [u for u in files if u.filename]
@@ -789,6 +831,30 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         return RedirectResponse(f"{_job_url(folder)}/checklist?uploaded=1" if back_to_settings else _job_url(folder),
                                 status_code=303)
 
+    @app.post("/r/{client}/{job}/zip-password")
+    async def set_zip_password(request: Request, client: str, job: str):
+        """The password of a logs zip no saved password opened: tried, kept for this report, rebuilt."""
+        c = cfg()
+        folder = _job_dir(c, client, job)
+        form = await request.form()
+        pw = str(form.get("zip_password") or "")
+        prof = _read_profile(folder)
+        ev = find_evidence(folder)
+        zips = [n for n in log_entries(ev.get("logs")) if n != "."]
+        tries = zip_passwords(pw, str((prof.get("evidence") or {}).get("zip_password") or ""),
+                              (c.get("defaults") or {}).get("zip_password", ""))
+        if not pw or any(zip_password_for(folder / z, tries) is None for z in zips):
+            back = f"{_job_url(folder)}/checklist" if form.get("next") == "settings" else _job_url(folder)
+            return RedirectResponse(f"{back}?zippw=wrong", status_code=303)
+        prof.setdefault("evidence", {})["zip_password"] = pw
+        _write_profile(folder, prof)
+        notes = _check_evidence(folder, (c.get("defaults") or {}).get("zip_password", ""), product_short(prof))
+        (folder / ".upload_check.json").write_text(json.dumps(notes), encoding="utf-8")
+        _go(folder)
+        nxt = str(form.get("next") or "")
+        return RedirectResponse(f"{_job_url(folder)}/checklist?uploaded=1" if nxt == "settings"
+                                else f"{_job_url(folder)}?zippw=ok", status_code=303)
+
     @app.post("/r/{client}/{job}/evidence/remove")
     async def remove_evidence(request: Request, client: str, job: str):
         c = cfg()
@@ -807,7 +873,8 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         notes = _check_evidence(folder, (c.get("defaults") or {}).get("zip_password", ""), product_short(prof))
         (folder / ".upload_check.json").write_text(json.dumps(notes), encoding="utf-8")
         _go(folder)
-        return RedirectResponse(_job_url(folder), status_code=303)
+        back = (await request.form()).get("next") == "settings"
+        return RedirectResponse(f"{_job_url(folder)}/checklist" if back else _job_url(folder), status_code=303)
 
     @app.post("/r/{client}/{job}/rebuild")
     def rebuild(client: str, job: str):
@@ -980,6 +1047,46 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                 3: bool(logs) and _outputs(folder).get("presentation") is not None,
                 "fill": f"{filled} of {len(rows)} filled" if rows else ""}
 
+    def _report_layout(folder: Path, prof: dict, rows: list[dict], services: list[str]):
+        """The settings page as the report: the template's tables in order, each row either
+        an input (asked) or the value the last build read from the exports."""
+        from .. import template_layout
+        opts_ = prof.get("options") or {}
+        ids = [x["id"] for x in service_choices(opts_.get("rules", "apexone_sep"))]
+        by_key = {r["key"]: r for r in rows}
+        try:
+            values = json.loads((folder / ".values.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            values = {}
+        template = products.get(product_short(prof)).report_template
+        placed: set[str] = set()
+        out = []
+        for t in template_layout.tables(template, ids):
+            if t["svc"] and t["svc"] not in services:
+                continue
+            name_row = by_key.get(f"{t['svc']}.name") if t["svc"] else None
+            if name_row:
+                placed.add(name_row["key"])
+            title = re.sub(r"\{\{m\.\w+_policy_name\}\}", (name_row or {}).get("deployed") or "<policy name>",
+                           t["title"])
+            title = re.sub(r"\{\{[^}]*\}\}", "", title).strip(" :")
+            items = []
+            for r in t["rows"]:
+                if r["kind"] == "head":
+                    items.append(r)
+                    continue
+                edit = by_key.get(r["key"])
+                if edit:
+                    placed.add(r["key"])
+                val = values.get(r["key"]) or ["", ""]
+                items.append({**r, "edit": edit, "value": val[0], "status": val[1],
+                              "recommended": (edit or {}).get("recommended") or r["recommended"]})
+            if any(i["kind"] == "row" for i in items):
+                out.append({"title": title, "caption": t["caption"], "svc": t["svc"], "rows": items,
+                            "name_row": name_row})
+        extra = [r for r in rows if r["key"] not in placed and (not r["svc"] or r["svc"] in services)]
+        return out, extra
+
     @app.get("/r/{client}/{job}/checklist", response_class=HTMLResponse)
     def checklist_page(request: Request, client: str, job: str):
         folder = _job_dir(cfg(), client, job)
@@ -1002,13 +1109,16 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         if choices_:
             rest = [r for r in rest if not r["svc"]]
         short = product_short(prof)
-        settings_files = [{"name": p.name, "at": _fmt_time(p.stat().st_mtime)} for p in sorted(folder.iterdir())
+        layout, extra = _report_layout(folder, prof, rows, chosen if manual else [c["id"] for c in choices_])
+        settings_files = [{"name": p.name, "at": _fmt_time(p.stat().st_mtime),
+                           "size": f"{p.stat().st_size / 1048576:.1f} MB"} for p in sorted(folder.iterdir())
                           if p.is_file() and p.suffix.lower() in SETTINGS_EXT and not p.name.startswith(("~$", "."))
                           and p.name != "checklist.xlsx"]
         checks = (json.loads((folder / ".upload_check.json").read_text()) if (folder / ".upload_check.json").exists()
                   else [])
         return render(request, "checklist.html", url=_job_url(folder), first=first, rest=rest, blanks=blanks,
                       step=2, steps=_step_state(folder, prof), info=PRODUCT_INFO, settings_files=settings_files,
+                      layout=layout, extra=extra, missing=missing, zip_needed=_zip_needed(folder),
                       checks=checks,
                       services=choices_, chosen=chosen, cards=cards, manual=manual,
                       built=(folder / ".not_captured.json").exists(), st=client_status(folder),

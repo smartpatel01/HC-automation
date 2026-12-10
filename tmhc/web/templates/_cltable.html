@@ -1,0 +1,16 @@
+{# one settings table of the report (t), row for row as in the Word template #}
+<div class="card cl-report{{ ' svc-table-card' if t.svc }}" style="padding:0"{% if t.svc %} data-svc="{{ t.svc }}"{% endif %}>
+<div class="cl-report-head"><div><h2>{{ t.title }}</h2>{% if t.caption %}<div class="muted cl-cap">{{ t.caption }}</div>{% endif %}</div>
+{% if t.name_row %}<label class="cl-polname">Policy name {% set r = t.name_row %}{% set loop_id = 'n' ~ t.svc %}{% include "_clinput.html" %}</label>{% endif %}</div>
+<table class="cl-rtable"><thead><tr><th>Component</th><th>Trend Recommended</th><th>Deployed</th><th class="cl-st">Status</th></tr></thead><tbody>
+{% for x in t.rows %}{% if x.kind == 'head' %}<tr class="cl-sec"><td colspan="4">{{ x.text }}</td></tr>
+{% elif x.edit %}{% set r = x.edit %}{% set loop_id = 't' ~ tloop ~ '_' ~ loop.index %}
+<tr class="cl-edit{{ ' cl-blank' if not r.deployed }}{{ ' cl-missing' if r.key in missing and not r.deployed }}"{% if r.svc %} data-svc="{{ r.svc }}"{% endif %}>
+<td class="{{ 'cl-sub' if x.sub }}">{% if x.sub %}<span class="muted cl-grp">{{ x.component }}</span>{% else %}{{ x.component }}{% endif %}
+{% if r.prefilled %}<div class="muted cl-note">read from screenshot: {{ r.prefilled }}</div>{% endif %}{% if r.where %}<div class="cl-where">{{ r.where }}</div>{% endif %}</td>
+<td class="muted cl-rec">{{ x.recommended }}</td><td class="cl-input">{% include "_clinput.html" %}</td>
+<td class="cl-st">{% if x.status %}<span class="pill {{ x.status }}">{{ x.status|capitalize }}</span>{% endif %}</td></tr>
+{% else %}<tr class="cl-auto"><td class="{{ 'cl-sub' if x.sub }}">{% if x.sub %}<span class="muted cl-grp">{{ x.component }}</span>{% else %}{{ x.component }}{% endif %}</td>
+<td class="muted cl-rec">{{ x.recommended }}</td><td class="cl-val">{% if x.value %}<span>{{ x.value }}</span>{% else %}<span class="muted">&ndash;</span>{% endif %}<div class="cl-where">from the exports / logs</div></td>
+<td class="cl-st">{% if x.status %}<span class="pill {{ x.status }}">{{ x.status|capitalize }}</span>{% endif %}</td></tr>{% endif %}
+{% endfor %}</tbody></table></div>

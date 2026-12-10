@@ -285,7 +285,7 @@ def test_cecp_service_buttons_on_new_report_and_checklist(site):
     page = client.get(url + "/checklist").text
     assert "Services the client has" in page
     for sid in ("exo", "exin", "exout", "spo", "odb", "teams", "tchat", "gm", "gmi", "gmo", "gdr"):
-        assert f'class="card svc-table-card" style="padding:0" data-svc="{sid}"' in page   # every table
+        assert f'class="card cl-report svc-table-card" style="padding:0" data-svc="{sid}"' in page   # every table
     assert 'name="scope_gm" value="1" data-svc-id="gm" checked' in page
     assert 'name="scope_gdr" value="1" data-svc-id="gdr" >' in page or 'data-svc-id="gdr" >' in page
     # switch Google Drive on (and Gmail off) while filling in: profile, checklist rows and a rebuild
@@ -358,7 +358,7 @@ def test_fill_mode_ocr_or_manual(site):
     url = r.headers["location"]
     page = client.get(url + "/checklist").text
     assert "Filling in manually" in page and "svc-card-pick" not in page
-    cards = re.findall(r'class="card svc-table-card" style="padding:0" data-svc="(\w+)"', page)
+    cards = re.findall(r'class="card cl-report svc-table-card" style="padding:0" data-svc="(\w+)"', page)
     assert cards == ["exo", "teams"]                                     # only the client's services
     assert 'data-svc="spo"' not in page and "Not captured in the last report" not in page   # each row once
 
@@ -407,3 +407,69 @@ def test_saved_settings_build_without_uploads(tmp_path):
     (folder / watch.GO_FILE).write_text("now")
     assert watch.scan_once(cfg, state, force_settle=True)
     assert list((folder / "output").glob("*CEGP_Health_Check_Report*.docx"))
+
+
+def _encrypted_zip(tmp_path, password: str) -> bytes:
+    import shutil
+    import subprocess
+    if not shutil.which("zip"):
+        pytest.skip("zip command not installed")
+    src = tmp_path / "zsrc"
+    src.mkdir(exist_ok=True)
+    (src / "Policy_x.cmpolicy").write_text("{}")
+    (src / "Apex One Security Agent List.csv").write_text("a,b\n")
+    out = tmp_path / f"enc-{password}.zip"
+    subprocess.run(["zip", "-q", "-P", password, "-r", str(out), "."], cwd=src, check=True)
+    return out.read_bytes()
+
+
+def test_zip_password_default_then_asked(site, tmp_path):
+    from tmhc.cli import zip_password_for, zip_passwords
+    client, cfg_path, inbox = site                     # the server's password is "secret-pw"
+    _login(client)
+    # 1) the usual password opens it without asking, and is kept for the report
+    r = client.post("/new", data={"client_name": "Zip Co", "product": "Standard Endpoint Protection",
+                                  "latest_agent_build": "14.0.20958"},
+                    files={"logs_zip": ("logs.zip", _encrypted_zip(tmp_path, "novirus"))}, follow_redirects=False)
+    assert r.status_code == 303, r.text[-600:]
+    folder = next((inbox / "Zip Co").iterdir())
+    assert yaml.safe_load((folder / "profile.yaml").read_text())["evidence"]["zip_password"] == "novirus"
+    page = client.get(r.headers["location"]).text
+    assert "logs zip opened" in page and "Zip password needed" not in page
+    # 2) another password: the page asks, a wrong one is refused, the right one kept
+    url = r.headers["location"]
+    client.post(url + "/evidence", data={"logs_mode": "replace"},
+                files={"files": ("other.zip", _encrypted_zip(tmp_path, "S3cret!"))})
+    page = client.get(url).text
+    assert "Zip password needed" in page and "other.zip" in page
+    bad = client.post(url + "/zip-password", data={"zip_password": "nope"}, follow_redirects=False)
+    assert bad.headers["location"].endswith("?zippw=wrong")
+    ok = client.post(url + "/zip-password", data={"zip_password": "S3cret!"}, follow_redirects=False)
+    assert ok.headers["location"].endswith("?zippw=ok")
+    assert yaml.safe_load((folder / "profile.yaml").read_text())["evidence"]["zip_password"] == "S3cret!"
+    assert "Zip password needed" not in client.get(url).text
+    assert zip_password_for(folder / "other.zip", zip_passwords("x")) is None
+    assert zip_password_for(folder / "other.zip", zip_passwords("S3cret!")) == "S3cret!"
+
+
+def test_upload_with_an_empty_file_box_and_the_same_report_again(site):
+    """A form with an input left empty used to fail the whole upload (422); making a report
+    that already exists offers to open it or make a second one."""
+    client, _, inbox = site
+    _login(client)
+    details = {"client_name": "Again Co", "product": "Server & Workload Protection",
+               "latest_dsa_windows": "20.0.3.29020", "latest_dsa_linux": "20.0.3.28120"}
+    r = client.post("/new", data=details, follow_redirects=False)
+    url = r.headers["location"][:-len("/checklist")]
+    empty = ("files", ("", b"", "application/octet-stream"))
+    for _ in range(2):                                            # and uploading the same file again
+        up = client.post(url + "/evidence", data={"next": "settings", "logs_mode": "add"},
+                         files=[empty, ("files", ("Computers.csv", b"Name\nsrv1\n", "text/csv"))],
+                         follow_redirects=False)
+        assert up.status_code == 303 and up.headers["location"].endswith("/checklist?uploaded=1")
+    none = client.post(url + "/evidence", data={"logs_mode": "add"}, files=[empty], follow_redirects=False)
+    assert none.headers["location"].endswith("?upload=none")
+    page = client.post("/new", data=details).text
+    assert "already has a SWP" in page and "Open the existing report" in page and 'name="another"' in page
+    r2 = client.post("/new", data={**details, "another": "1"}, follow_redirects=False)
+    assert r2.status_code == 303 and len(list((inbox / "Again Co").iterdir())) == 2

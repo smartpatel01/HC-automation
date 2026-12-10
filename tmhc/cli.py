@@ -94,10 +94,38 @@ def _require(path: Path, profile_key: str) -> None:
         raise SystemExit(f"\nFile not found: {path}\n  check `{profile_key}` in profile.yaml{hint}")
 
 
+DEFAULT_ZIP_PASSWORD = "novirus"          # tried when the saved password does not open a zip
+
+
+def zip_passwords(*given: str) -> list[str]:
+    """Passwords to try, in order: the given ones (report, server default), then the usual one."""
+    return list(dict.fromkeys(str(p) for p in (*given, DEFAULT_ZIP_PASSWORD) if p))
+
+
+def zip_password_for(path: Path, candidates: list[str]) -> str | None:
+    """The password that opens `path` ("" when nothing in it is encrypted), or None."""
+    with zipfile.ZipFile(path) as z:
+        enc = [i for i in z.infolist() if i.flag_bits & 0x1 and not i.is_dir()]
+        if not enc:
+            return ""
+        probe = min(enc, key=lambda i: i.file_size)        # smallest member: a quick, full check (CRC)
+        for pw in candidates:
+            try:
+                z.read(probe, pwd=pw.encode())
+                return pw
+            except (RuntimeError, zipfile.BadZipFile, ValueError, OSError):
+                continue
+    return None
+
+
 def _unpack_logs(path: Path, password: str) -> tuple[Path, Path | None]:
     _require(path, "evidence: logs")
     if path.is_dir():
         return path, None
+    pw = zip_password_for(path, zip_passwords(password))
+    if pw is None:
+        raise SystemExit(f"\nCannot open {path.name}: wrong password - enter the zip password on the report page "
+                         "(or `evidence: zip_password` in profile.yaml)")
     tmp = Path(tempfile.mkdtemp(prefix="tmhc_logs_"))
     with zipfile.ZipFile(path) as z:
         for member in z.infolist():
@@ -105,7 +133,7 @@ def _unpack_logs(path: Path, password: str) -> tuple[Path, Path | None]:
             if not str(target).startswith(str(tmp.resolve())):
                 raise SystemExit(f"refusing unsafe path in zip: {member.filename}")
         try:
-            z.extractall(tmp, pwd=password.encode() if password else None)
+            z.extractall(tmp, pwd=pw.encode() if pw else None)
         except RuntimeError as exc:
             shutil.rmtree(tmp, ignore_errors=True)
             raise SystemExit(f"\nCannot open {path.name}: {exc}\n  check `evidence: zip_password` "

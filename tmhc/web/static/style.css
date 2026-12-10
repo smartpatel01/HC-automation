@@ -307,3 +307,16 @@ label.svc-btn{position:relative;display:inline-block;margin:0;cursor:pointer}
 a.wiz-step:hover{background:#f3f6fa}.wiz-line{flex:1;height:2px;background:var(--line);margin:0 12px;min-width:24px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chip{background:#f1f5f9;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12.5px}
 .step-foot{position:sticky;bottom:0;background:var(--bg,#f2f5f9);padding:12px 0;z-index:2}
+.cl-report-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;padding:14px 16px 10px;flex-wrap:wrap}
+.cl-report-head h2{margin:0}.cl-cap{font-size:12.5px;margin-top:2px}.cl-polname{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}.cl-polname input{min-width:240px}
+.cl-rtable{width:100%;border-collapse:collapse;table-layout:fixed}.cl-rtable th{background:var(--navy,#10284a);color:#fff;text-transform:none;letter-spacing:0;font-size:13px;padding:9px 12px;text-align:left}
+.cl-rtable th:nth-child(1){width:30%}.cl-rtable th:nth-child(2){width:24%}.cl-rtable th.cl-st{width:92px}
+.cl-rtable td{padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13.5px}
+.cl-rtable .cl-sec td{background:var(--sec-bg,#e8eef6);font-weight:700;color:var(--navy,#10284a);font-size:13px;padding:7px 12px}
+.cl-rtable .cl-sub{padding-left:26px}.cl-grp{font-size:11.5px;display:block}.cl-rec{white-space:pre-line;font-size:12.5px}
+.cl-where{font-size:11px;color:var(--muted,#6b7a90);margin-top:2px}.cl-note{font-size:11.5px}.cl-auto td{background:var(--auto-bg,#fafbfd)}
+.cl-val span:first-child{white-space:pre-line}.cl-rtable .cl-input select,.cl-rtable .cl-input input[type=text],.cl-rtable .cl-input input[type=date]{width:100%}
+.cl-rtable tr.cl-missing td{background:var(--amber-l,#fff4e0)}.cl-rtable tr.cl-missing td:first-child{box-shadow:inset 3px 0 0 var(--amber,#f5a524)}
+.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:600;background:#eef2f7;color:#4a5b72}
+.pill.good{background:#ddf5e7;color:#16794a}.pill.concern{background:#fdeccf;color:#a1620a}.pill.critical{background:#fde0de;color:#b42318}.pill.info{background:#e1ecfb;color:#1f5fae}.pill.unknown{background:#eef2f7;color:#6b7a90}
+.zip-ask{border-color:var(--amber,#f5a524);box-shadow:inset 4px 0 0 var(--amber,#f5a524)}

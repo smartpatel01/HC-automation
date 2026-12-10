@@ -159,6 +159,15 @@
         xhr.onload = function () {
           var url = xhr.responseURL || "";
           if (xhr.status === 200 && url && url.indexOf(form.action) === -1) { location.href = url; return; }
+          if (xhr.status >= 400) {             // an error: say it on the page, keep the form usable
+            var msg = "Upload failed (" + xhr.status + ")";
+            try { var j = JSON.parse(xhr.responseText); if (j.detail) msg = typeof j.detail === "string" ? j.detail : msg; } catch (e) {}
+            if (button) { button.disabled = false; button.textContent = button.dataset.txt; }
+            var live = form.querySelector(".live-detail");
+            if (live) { live.textContent = msg + " - choose the file again and retry."; live.classList.add("err"); }
+            else alert(msg);
+            return;
+          }
           // the form came back with a message (missing build, duplicate report...)
           document.open(); document.write(xhr.responseText); document.close();
         };

@@ -20,6 +20,7 @@ import zipfile
 from pathlib import Path
 from typing import Optional
 
+from ...cli import zip_passwords
 from ...models import HealthCheck
 from ..cecp.exports import MONTH_ABBR, _top, merge_detections
 
@@ -41,8 +42,16 @@ def unzip_nested(logs_dir: Path, password: str = "", say=print) -> list[str]:
                     dest = z.parent / Path(info.filename).name
                     if dest.exists():
                         continue
-                    pwd = password.encode() if password and info.flag_bits & 0x1 else None
-                    dest.write_bytes(zf.read(info, pwd=pwd))
+                    data = None
+                    for pw in (zip_passwords(password) if info.flag_bits & 0x1 else [""]):
+                        try:
+                            data = zf.read(info, pwd=pw.encode() if pw else None)
+                            break
+                        except RuntimeError:
+                            continue
+                    if data is None:
+                        raise RuntimeError("password")
+                    dest.write_bytes(data)
                     say(f"unzipped {z.name} -> {dest.name}")
         except RuntimeError:
             problems.append(f"{z.name}: did not open with the zip password")
