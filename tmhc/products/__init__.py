@@ -106,9 +106,9 @@ PRODUCTS: "OrderedDict[str, Product]" = OrderedDict((p.short, p) for p in [
             detections="zip with the detection log export (result.csv) and the monthly report PDF"),
     Product("CEGP", "Cloud Email Gateway Protection", "cegp",
             exec_label="TrendAI Cloud Email Gateway Protection",
-            aliases=("email gateway", "email security", "tmems"), fill="manual",
-            evidence="Logs zip (detection log exports, .csv or .csv.zip)",
-            settings_how="Filled in on the website (dropdowns) - the detections come from the logs",
+            aliases=("email gateway", "email security", "tmems"),
+            evidence="Screenshots Word file + logs zip (detection log exports, .csv or .csv.zip)",
+            settings_how="Read from screenshots (OCR) or fill in manually - the detections come from the logs",
             detections="zip with the detection log exports (.csv or .csv.zip - Spam and the other threats)"),
 ])
 DEFAULT = PRODUCTS["SEP"]

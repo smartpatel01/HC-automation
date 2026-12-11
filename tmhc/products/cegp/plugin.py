@@ -1,8 +1,8 @@
 """Cloud Email Gateway Protection (formerly Trend Micro Email Security): this product's
 part of the pipeline.
 
-Rule pack "cegp" (rules.yaml): one overview table, filled in on the website
-checklist. Logs zip: the detection log exports (CSV, often zipped again) -
+Rule pack "cegp" (rules.yaml): one overview table, read from the screenshots
+(ocr.yaml) and completed on the website checklist. Logs zip: the detection log exports (CSV, often zipped again) -
 exports.py. Templates in this folder (tools/make_template.py makes the report
 template from an analyst's finished report).
 """

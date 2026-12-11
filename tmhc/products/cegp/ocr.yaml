@@ -1,13 +1,354 @@
 # ---------------------------------------------------------------------------
-# OCR field specs for Cloud Email Gateway Protection (CEGP). The console
-# screenshots of the first engagements (Teams screen shares, 1366x768) are too
-# small to read the settings reliably, so CEGP is filled in on the website
-# checklist (fill mode "manual"); the detections come from the logs zip.
-# Fields can be added here as screenshots allow (see products/cecp/ocr.yaml).
+# OCR field specs for Cloud Email Gateway Protection (CEGP). Same format as
+# products/cecp/ocr.yaml. The console is dark-themed: the stretch turns it
+# into black on white and the OCR pass reads only the dark console area (the
+# light browser bar, Teams frame and taskbar are cut off first).
+#
+# Several rules of one kind (one spam rule per detection type): `prefer: true`
+# makes a setting count as on when any rule has it on.
+#
+# What is not read here (sliders, pages without a clear label, the analyst's
+# own wording) is filled in on the website checklist; the detections come
+# from the logs zip. Calibrated on two engagements (Nov 2026).
 # ---------------------------------------------------------------------------
 ocr:
   stretch: [20, 90]
   scale: 3
   checkbox_style: fill
+  crop: true          # read only the dark console area
+  sparse: true        # tesseract sparse-text layout: finds the short setting labels
 
-fields: {}
+# an outbound policy page (the fuzzy phrase "Outbound Protection" also matches "Inbound Protection")
+outbound_re: &outbound "Outbound Protection\\W+(?:Outbound Protection|Virus Scan|Spam Filtering|Content Filtering|Data Loss|Transport Layer|Domain)|\\bOutgoing\\b"
+
+fields:
+
+  # ---------------- General -----------------------------------------------------
+  license.expiry:
+    page: ["License information", "Expiration date", "Credit conversion", "Email and Collaboration Security"]
+    kind: latest_date
+    row_re: "Email and Collaboration Security"
+    prefer: max
+  license.product:
+    page: ["License information", "Expiration date", "Credit conversion"]
+    kind: text
+    patterns:
+      - {re: "Email and Collaboration Security\\s*-\\s*Advanced", display: "Email and Collaboration Security - Advanced"}
+      - {re: "Email and Collaboration Security\\s*-\\s*Essentials", display: "Email and Collaboration Security - Essentials"}
+  cegp.dashboard:
+    page: ["Managed domain"]
+    page_all: ["Dashboard"]
+    kind: text
+    patterns:
+      - {re: "Managed domain", display: Enabled, value: true}
+  cegp.domains:
+    page_all: ["Domain Name", "Time Added"]
+    not_page: ["Edit Domain"]
+    kind: count
+    records: true
+    re: "\\b(Completed|Pending|Verifying)\\b"
+
+  # ---------------- Inbound: virus policy ---------------------------------------
+  cegp.ib.virus.policies:
+    page: ["Virus Policy"]
+    not_page: ["Edit Rule"]
+    not_page_re: *outbound
+    kind: count
+    records: true
+    re: "(?:\\d\\d/\\d\\d/20\\d\\d|\\d{9,10})\\s+\\d\\d[:.]\\d\\d[:.]\\d\\d(?!\\s*by)"
+  cegp.ib.virus.recipients:
+    page_all: ["Virus Policy", "Edit Rule", "Incoming"]
+    kind: text
+    patterns:
+      - {re: "Incoming[\\s\\S]{0,40}?My\\s+Organi[sz]ation", display: "To: My Organization\nFrom: Anyone", value: "To: My Organization From: Anyone"}
+      - {re: "Incoming[\\s\\S]{0,40}?\\*\\W{0,2}@([a-z0-9-]+(?:\\.[a-z0-9-]+)+)", display: "To: *@{1}\nFrom: Anyone", value: "To: specific domains / users From: Anyone"}
+  cegp.ib.virus.exceptions:
+    page_all: ["Virus Policy", "Edit Rule", "Incoming"]
+    kind: text
+    prefer: Configured
+    patterns:
+      - {re: "except from", display: Configured}
+    default: {display: Not Configured}
+  cegp.ib.virus.cleanable:
+    page_all: ["Virus Policy", "Cleanable malware"]
+    not_page_re: *outbound
+    kind: checkbox
+    label: Cleanable malware or malicious code
+    prefer: true
+  cegp.ib.virus.mass:
+    page_all: ["Virus Policy", "Cleanable malware"]
+    not_page_re: *outbound
+    kind: checkbox
+    label: Uncleanables with mass-mailing behavior
+    min_score: 88
+    prefer: true
+  cegp.ib.virus.nomass:
+    page_all: ["Virus Policy", "Cleanable malware"]
+    not_page_re: *outbound
+    kind: checkbox
+    label: Uncleanables without mass-mailing behavior
+    min_score: 88
+    prefer: true
+  cegp.ib.virus.pml:
+    page_all: ["Virus Policy", "Predictive Machine Learning"]
+    not_page_re: *outbound
+    kind: checkbox
+    label: Enable Predictive Machine Learning
+    prefer: true
+  cegp.ib.virus.collect:
+    page_all: ["Virus Policy", "Predictive Machine Learning"]
+    not_page_re: *outbound
+    kind: checkbox
+    label: to collect suspicious files to improve its detection capabilities
+    min_score: 78
+    prefer: true
+  cegp.ib.virus.va:
+    page_all: ["Virus Policy", "Virtual Analyzer"]
+    not_page_re: *outbound
+    kind: checkbox
+    label: Submit suspicious files to Virtual Analyzer
+    prefer: true
+  cegp.ib.virus.va_macro:
+    page_all: ["Virus Policy", "Virtual Analyzer"]
+    not_page_re: *outbound
+    kind: checkbox
+    label: Submit suspicious JSE/VBE files
+    min_score: 78
+    prefer: true
+  cegp.ib.virus.action:
+    page_all: ["Virus Policy"]
+    page_re: "Then action i[s5t]"
+    not_page_re: *outbound
+    kind: text
+    patterns:
+      - {re: "Then action i[s5t]\\s*\\n?\\s*Quarantine", display: Quarantine}
+      - {re: "Then action i[s5t]\\s*\\n?\\s*Delete", display: Delete}
+      - {re: "Then action i[s5t]\\s*\\n?\\s*Clean", display: Clean}
+      - {re: "Then action i[s5t]\\s*\\n?\\s*Do not intercept", display: Pass}
+  cegp.ib.virus.pwd:
+    page: ["File Password Analysis"]
+    kind: checkbox
+    label: Enable file password analysis
+    min_score: 75
+
+  # ---------------- Inbound: scan exceptions --------------------------------------
+  cegp.ib.exc.files: &exc
+    page: ["Scan Exceptions", "Scan Exception"]
+    page_all: ["decompression ratio"]
+    not_page_re: *outbound
+    kind: row_word
+    vocab: [Bypass, Quarantine, Delete]
+    tol: 14
+    label: number of files in a compressed file exceeds
+  cegp.ib.exc.ratio:
+    <<: *exc
+    label: decompression ratio of a compressed file exceeds
+  cegp.ib.exc.layers:
+    <<: *exc
+    label: number of decompression layers in a compressed file
+  cegp.ib.exc.size:
+    <<: *exc
+    label: size of a single decompressed file exceeds
+  cegp.ib.exc.office_files:
+    <<: *exc
+    label: version 2007 or later contains more than
+  cegp.ib.exc.office_ratio:
+    <<: *exc
+    label: contains a subfile whose decompression ratio
+  cegp.ib.exc.malformed:
+    <<: *exc
+    label: Malformed messages
+  cegp.ib.exc.va:
+    <<: *exc
+    label: Virtual Analyzer scan exception
+  cegp.ib.exc.va_quota:
+    <<: *exc
+    label: Virtual Analyzer submission quota exception
+
+  # ---------------- Inbound: spam policy --------------------------------------------
+  cegp.ib.spam.policies:
+    page: ["Spam Policy"]
+    not_page: ["Edit Rule"]
+    not_page_re: *outbound
+    kind: count
+    records: true
+    re: "(?:\\d\\d/\\d\\d/20\\d\\d|\\d{9,10})\\s+\\d\\d[:.]\\d\\d[:.]\\d\\d(?!\\s*by)"
+  cegp.ib.spam.spam: &spamcb
+    page_all: ["Spam Policy", "Business Email Compromise"]
+    not_page_re: *outbound
+    kind: checkbox
+    label: Spam Level
+    min_score: 70
+    prefer: true
+  cegp.ib.spam.bec:
+    <<: *spamcb
+    label: Business Email Compromise (BEC)
+    min_score: 82
+  cegp.ib.spam.phish:
+    <<: *spamcb
+    label: Phishing and other suspicious content
+    min_score: 82
+  cegp.ib.spam.wrs:
+    <<: *spamcb
+    label: Web reputation
+    min_score: 90
+  cegp.ib.spam.social:
+    <<: *spamcb
+    label: Social engineering attack
+    min_score: 85
+  cegp.ib.spam.unusual:
+    <<: *spamcb
+    label: Unusual signal
+    min_score: 80
+  cegp.ib.spam.graymail:
+    page: ["Spam Policy"]
+    not_page: ["Edit Rule"]
+    not_page_re: *outbound
+    kind: text
+    patterns:
+      - {re: "Gr[ae]y\\s?ma[il]", display: Configured, value: true}
+    default: {display: Not Configured, value: false}
+  cegp.ib.spam.hpu:
+    page: ["High Profile Users"]
+    page_all: ["Email Addresses"]
+    kind: count
+    records: true
+    map:
+      - {min: 1, display: Configured, value: true}
+      - {max: 0, display: Not Configured, value: false}
+  cegp.ib.spam.hpd:
+    page: ["Enable high profile domains", "High Profile Domain Settings"]
+    kind: count
+    records: true
+    map:
+      - {min: 1, display: Configured, value: true}
+      - {max: 0, display: Not Configured, value: false}
+  cegp.ib.spam.antispoof:
+    page: ["Content Filtering"]
+    kind: text
+    prefer: Configured
+    patterns:
+      - {re: "spoof", display: Configured, value: true}
+
+  # ---------------- Inbound: connection filtering ------------------------------------
+  cegp.ib.approved:
+    page: ["Edit Approved Senders"]
+    kind: count
+    records: true
+    map:
+      - {min: 1, display: Configured, value: true}
+      - {max: 0, display: Not Configured, value: false}
+  cegp.ib.blocked:
+    page: ["Edit Blocked Senders"]
+    kind: count
+    records: true
+    map:
+      - {min: 1, display: Configured, value: true}
+      - {max: 0, display: Not Configured, value: false}
+  cegp.ib.envelope:
+    page: ["Sender Address Match"]
+    kind: text
+    patterns:
+      - {re: "Envelope addresses", display: Enabled, value: true}
+  cegp.ib.header:
+    page: ["Sender Address Match"]
+    kind: checkbox
+    label: Message header addresses
+    min_score: 85
+
+  # ---------------- Inbound: correlated intelligence -----------------------------------
+  cegp.ib.ci.policies:
+    page_re: &ci_list "Intelligence\\W+(?:Correlated\\W+)?Intelligence Policy|\\w+ated Intelligence Policy"
+    not_page: ["Edit Rule"]
+    kind: count
+    records: true
+    re: "(?:\\d\\d/\\d\\d/20\\d\\d|\\d{9,10})\\s+\\d\\d[:.]\\d\\d[:.]\\d\\d(?!\\s*by)"
+  cegp.ib.ci.risks:
+    page_re: *ci_list
+    not_page: ["Edit Rule"]
+    kind: text
+    patterns:
+      - {re: "Security Risks", display: Enabled, value: true}
+  cegp.ib.ci.anomalies:
+    page_re: *ci_list
+    not_page: ["Edit Rule"]
+    kind: text
+    patterns:
+      - {re: "Anomal", display: Enabled, value: true}
+  cegp.ib.ci.action:
+    page_re: *ci_list
+    not_page: ["Edit Rule"]
+    kind: collect
+    re: "^\\W*(Bypass|Quarantine|Delete entire message|Do not intercept messages)\\b"
+  cegp.ib.iprep_lists:
+    page_all: ["Known Spam Source List"]
+    kind: checklist
+    items:
+      - {label: Known Spam Source List (KSSL), name: KSSL}
+      - {label: Dynamic User List (DUL), name: DUL}
+      - {label: Emerging Threat List (ETL), name: ETL}
+
+  # ---------------- Outbound --------------------------------------------------------
+  cegp.ob.dlp:
+    page_all: ["Outbound Protection", "Data Loss Prevention", "DLP Policy"]
+    kind: count
+    records: true
+    re: "(?:\\d\\d/\\d\\d/20\\d\\d|\\d{9,10})\\s+\\d\\d[:.]\\d\\d[:.]\\d\\d(?!\\s*by)"
+    zero: true
+    map:
+      - {min: 1, display: Configured, value: true}
+      - {max: 0, display: Not configured, value: false}
+  cegp.ob.virus:
+    page_re: "Outbound Protection\\W+(?:Outbound Protection\\W+)?Virus Scan\\W+Virus Policy"
+    not_page: ["Edit Rule"]
+    kind: count
+    records: true
+    re: "Organization:|Outbound"
+    map:
+      - {min: 1, display: Enabled, value: true}
+  cegp.ob.spam:
+    page_re: "Outbound Protection\\W+(?:Outbound Protection\\W+)?Spam Filtering"
+    not_page: ["Edit Rule"]
+    kind: count
+    records: true
+    re: "Organization:|Outbound"
+    map:
+      - {min: 1, display: Enabled, value: true}
+  cegp.ob.tls_domains:
+    page_re: "Outbound Protection\\W+(?:Outbound Protection\\W+)?Transport Layer Security"
+    not_page: ["Edit Domain"]
+    kind: text
+    patterns:
+      - {re: "(?m)^\\W*(?:[A-Za-z]\\s+)?\\W*([a-z0-9-]+(?:\\.[a-z0-9-]+)+)\\s*$", display: "{1}"}
+    default: {display: Default}
+
+  # ---------------- Administration ----------------------------------------------
+  cegp.adm.recovery:
+    page: ["Email Recovery enables"]
+    kind: text
+    patterns:
+      - {re: "Status:\\W*(Enabled|Disabled)", display: "{1}"}
+  cegp.adm.directory:
+    page: ["Directory Synchronization Tool"]
+    kind: text
+    patterns:
+      - {re: "Sync Tool Location[\\s\\S]{0,80}No data to display", display: Not Configured, value: false}
+
+  # ---------------- Reports -----------------------------------------------------------
+  cegp.rep.daily: &rep
+    page: ["Report Settings"]
+    page_re: "Sending schedule|Next sending time"
+    kind: row_blue
+    label: Daily Report
+    left: 120
+    when_on: Configured
+    when_off: Not Configured
+  cegp.rep.weekly:
+    <<: *rep
+    label: Weekly Report
+  cegp.rep.monthly:
+    <<: *rep
+    label: Monthly Report
+  cegp.rep.quarterly:
+    <<: *rep
+    label: Quarterly Report

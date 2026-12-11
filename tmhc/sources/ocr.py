@@ -71,9 +71,134 @@ class Match:
     line: list
 
 
+# Raw OCR words per screenshot, kept between builds (in the screenshot cache):
+# (sha1 of the image, scale, stretch) -> [[text, x, y, w, h, block, par, line], ...]
+# A rule change or the same screenshots uploaded again then needs no new OCR pass.
+WORDS_CACHE: dict = {}
+
+
+def _words_key(data: bytes, scale: int, stretch, mode: str = "") -> str:
+    import hashlib
+    return f"{hashlib.sha1(data).hexdigest()}:{scale}:{tuple(stretch) if stretch else ''}:{mode}"
+
+
+def ocr_words(data: bytes, scale: int = SCALE, stretch=None, mode: str = "") -> list[list]:
+    """The tesseract pass alone (the slow part) - picklable, so it runs in worker processes.
+
+    `mode` (a product's ocr options): "crop" reads only the dark console area of
+    a dark-theme screenshot; "sparse" uses tesseract's sparse-text layout (psm 11),
+    which finds the short labels of settings pages that the page layout mode
+    skips, and the words are then grouped into rows by position."""
+    _deps()
+    import cv2
+    import numpy as np
+    import pytesseract
+    img = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError("cannot decode image")
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    ox = oy = 0
+    if stretch:
+        # dark console inside a light browser window / Teams frame: the light chrome turns
+        # into big black blocks after the stretch and spoils tesseract's page layout, so
+        # read the dark console area only
+        x0, y0, x1, y1 = _dark_area(g)
+        if "crop" in mode and (x1 - x0) * (y1 - y0) >= 0.25 * g.shape[0] * g.shape[1]:
+            g, ox, oy = g[y0:y1, x0:x1], x0, y0
+    g = cv2.resize(g, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    if stretch:
+        lo, hi = stretch
+        g = 255 - np.clip((g.astype(np.float32) - lo) * 255.0 / (hi - lo), 0, 255).astype(np.uint8)
+    sparse = "sparse" in mode
+    d = pytesseract.image_to_data(g, output_type=pytesseract.Output.DICT, config=f"--psm {11 if sparse else 3}")
+    words = [[t, d["left"][i] / scale + ox, d["top"][i] / scale + oy, d["width"][i] / scale, d["height"][i] / scale,
+              d["block_num"][i], d["par_num"][i], d["line_num"][i]]
+             for i, t in enumerate(d["text"]) if t.strip() and float(d["conf"][i]) >= 20]
+    return _rows(words) if sparse else words
+
+
+def _rows(words: list[list], gap: float = 150) -> list[list]:
+    """Sparse-mode words regrouped into lines: same row (centre within half a
+    line height), split where the gap to the next word is wider than `gap` px."""
+    out, rows = [], []                                   # rows: [centre y, height, [words]]
+    for w in sorted(words, key=lambda w: w[2] + w[4] / 2):
+        cy = w[2] + w[4] / 2
+        for r in rows:
+            if abs(r[0] - cy) <= max(5, 0.6 * min(r[1], w[4])):
+                r[2].append(w)
+                break
+        else:
+            rows.append([cy, w[4], [w]])
+    n = 0
+    for _, _, ws in rows:
+        ws.sort(key=lambda w: w[1])
+        last = None
+        for w in ws:
+            if last is None or w[1] - (last[1] + last[3]) > gap:
+                n += 1
+            out.append(w[:5] + [n, 0, 0])
+            last = w
+    return out
+
+
+def _dark_area(g) -> tuple:
+    """Bounding box of the rows / columns that are mostly dark (a dark-theme console)."""
+    import numpy as np
+    dark = g < 60
+    rows = np.where(dark.mean(1) > 0.5)[0]
+    cols = np.where(dark.mean(0) > 0.5)[0]
+    if not len(rows) or not len(cols):
+        return 0, 0, g.shape[1], g.shape[0]
+    return int(cols.min()), int(rows.min()), int(cols.max()) + 1, int(rows.max()) + 1
+
+
+def _ocr_job(args):
+    data, scale, stretch, mode = args
+    import os
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")         # one core per worker
+    try:
+        return _words_key(data, scale, stretch, mode), ocr_words(data, scale, stretch, mode)
+    except Exception:
+        return _words_key(data, scale, stretch, mode), None
+
+
+def prefetch_words(items: list[tuple], workers: int = 0, tick=None) -> None:
+    """OCR the screenshots not in WORDS_CACHE yet, on all CPU cores."""
+    import os
+    todo = {}
+    for data, scale, stretch, *mode in items:
+        mode = mode[0] if mode else ""
+        k = _words_key(data, scale, stretch, mode)
+        if k not in WORDS_CACHE and k not in todo:
+            todo[k] = (data, scale, stretch, mode)
+    if not todo:
+        return
+    workers = workers or max(1, min(len(todo), os.cpu_count() or 1))
+    done = 0
+    if workers == 1:
+        results = map(_ocr_job, todo.values())
+        pool = None
+    else:
+        import concurrent.futures as cf
+        import multiprocessing as mp
+        method = "fork" if "fork" in mp.get_all_start_methods() else "spawn"    # Windows: spawn
+        pool = cf.ProcessPoolExecutor(workers, mp_context=mp.get_context(method))
+        results = pool.map(_ocr_job, todo.values(), chunksize=1)
+    try:
+        for k, words in results:
+            if words is not None:
+                WORDS_CACHE[k] = words
+            done += 1
+            if tick:
+                tick(done, len(todo))
+    finally:
+        if pool:
+            pool.shutdown()
+
+
 class Page:
     def __init__(self, data: bytes, name: str = "", stretch: Optional[tuple] = None,
-                 scale: int = SCALE, section: str = "", checkbox_style: str = "fill"):
+                 scale: int = SCALE, section: str = "", checkbox_style: str = "fill", mode: str = ""):
         """`stretch=(lo, hi)` maps grey levels lo..hi to the full range before OCR.
 
         The Server & Workload Protection console draws dropdown values and
@@ -85,7 +210,6 @@ class Page:
         _deps()
         import cv2
         import numpy as np
-        import pytesseract
 
         arr = np.frombuffer(data, dtype=np.uint8)
         img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
@@ -100,18 +224,11 @@ class Page:
         #         drawn inside it (Server & Workload Protection dark theme).
         self.checkbox_style = checkbox_style
         self.stretched = bool(stretch)
-        g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        g = cv2.resize(g, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-        if stretch:
-            lo, hi = stretch
-            g = 255 - np.clip((g.astype(np.float32) - lo) * 255.0 / (hi - lo), 0, 255).astype(np.uint8)
-        d = pytesseract.image_to_data(g, output_type=pytesseract.Output.DICT, config="--psm 3")
-        self.words: list[Word] = []
-        for i, t in enumerate(d["text"]):
-            if t.strip() and float(d["conf"][i]) >= 20:
-                self.words.append(Word(t, d["left"][i] / scale, d["top"][i] / scale,
-                                       d["width"][i] / scale, d["height"][i] / scale,
-                                       (d["block_num"][i], d["par_num"][i], d["line_num"][i])))
+        key = _words_key(data, scale, stretch, mode)
+        raw = WORDS_CACHE.get(key)
+        if raw is None:
+            raw = WORDS_CACHE[key] = ocr_words(data, scale, stretch, mode)
+        self.words: list[Word] = [Word(t, x, y, w, h, (b, pa, li)) for t, x, y, w, h, b, pa, li in raw]
         lines: dict[tuple, list[Word]] = {}
         for w in self.words:
             lines.setdefault(w.line, []).append(w)
@@ -941,9 +1058,111 @@ def _policy_list(page: Page, spec: dict, key: str) -> Optional[dict]:
     return _result(key, rows, disp, 0.8, disp)
 
 
+def _count(page: Page, spec: dict, key: str) -> Optional[dict]:
+    """Number of page lines matching `re` (rows of a policy list), or the total of a
+    'Records: 1-10/38' pager when `records: true`."""
+    mt = re.search(r"Rec\w*:?\s*[\d@]+\s*-\s*\d+\s*/\s*(\d+)", page.text, re.I) if spec.get("records") else None
+    if mt:
+        n = int(mt.group(1))
+    elif not spec.get("re"):
+        return None
+    else:
+        n = sum(1 for ln in page.text.split("\n") if re.search(spec["re"], ln, re.I))
+        if not n and not spec.get("zero"):
+            return None
+    for rule in spec.get("map", []) or []:
+        if n >= rule.get("min", 0) and n <= rule.get("max", 10**9):
+            return _result(key, rule.get("value", rule["display"]), rule["display"], 0.85 * spec.get("trust", 1.0),
+                           f"{n} found")
+    return _result(key, n, str(n), 0.85 * spec.get("trust", 1.0), f"{n} found")
+
+
+def _latest_date(page: Page, spec: dict, key: str) -> Optional[dict]:
+    """Latest yyyy-mm-dd date on the rows matching `row_re` (licence expiry)."""
+    best = None
+    lines = page.text.split("\n")
+    for i, ln in enumerate(lines):
+        if not re.search(spec["row_re"], ln, re.I):
+            continue
+        if not re.search(r"20\d\d-\d\d-\d\d", ln) and i + 1 < len(lines) \
+                and not re.search(r"[A-Za-z]{4}", lines[i + 1]):
+            ln = f"{ln} {lines[i + 1]}"                 # units and dates read as the next line
+        for y, m, d in re.findall(r"(20\d\d)-(\d\d)-(\d\d)", ln):
+            try:
+                day = dt.date(int(y), int(m), int(d))
+            except ValueError:
+                continue
+            if best is None or day > best[0]:
+                best = (day, ln)
+    if not best:
+        return None
+    return _result(key, best[0].isoformat(), best[0].strftime(spec.get("format", "%d %b %Y")), 0.85, best[1][:160])
+
+
+def _row_blue(page: Page, spec: dict, key: str) -> Optional[dict]:
+    """A blue switch / checkbox somewhere left of the label on its row
+    (`left` px to search); grey or absent = off."""
+    import cv2
+    for m in page.find_all(spec["label"], spec.get("min_score", 82))[:2]:
+        cy = int(m.y + m.h / 2)
+        x0, x1 = max(0, int(m.x) - spec.get("left", 140)), max(0, int(m.x) - 2)
+        win = page.img[max(0, cy - 9):cy + 9, x0:x1]
+        if win.size == 0:
+            continue
+        hsv = cv2.cvtColor(win, cv2.COLOR_BGR2HSV)
+        blue = int(((hsv[..., 0] > 95) & (hsv[..., 0] < 130) & (hsv[..., 1] > 90) & (hsv[..., 2] > 120)).sum())
+        on = blue >= spec.get("min_px", 25)
+        disp = spec.get("when_on", "Enabled") if on else spec.get("when_off", "Disabled")
+        return _result(key, on if "when_on" not in spec else disp, disp, 0.8 * m.score / 100, f"{m.text}: {blue}px blue")
+    return None
+
+
+def _row_word(page: Page, spec: dict, key: str) -> Optional[dict]:
+    """A value from `vocab` on the label's row, anywhere right of it (table cells far
+    apart, e.g. Scan Exceptions: exception text ... action)."""
+    for m in page.find_all(spec["label"], spec.get("min_score", 80))[:2]:
+        cy, tol = m.y + m.h / 2, spec.get("tol", 12)
+        row = sorted((w for w in page.words if abs(w.cy - cy) <= tol and w.x > m.right), key=lambda w: w.x)
+        for w in row:
+            for v in spec["vocab"]:
+                if re.fullmatch(rf"\W*{re.escape(v)}\W*", w.t, re.I):
+                    return _result(key, v, v, 0.85 * m.score / 100, f"{m.text}: {w.t}")
+    return None
+
+
+def _collect(page: Page, spec: dict, key: str) -> Optional[dict]:
+    """Every match of `re` on the page (first group), in order, without repeats,
+    joined with `join` - e.g. the actions of a rule list ("Bypass, Quarantine")."""
+    found = []
+    for mt in re.finditer(spec["re"], page.text, re.I | re.M):
+        v = mt.group(1).strip()
+        v = (spec.get("names") or {}).get(v.lower(), v)
+        if v.lower() not in [f.lower() for f in found]:
+            found.append(v)
+    if not found:
+        return None
+    disp = spec.get("join", ", ").join(found)
+    return _result(key, disp, disp, 0.8 * spec.get("trust", 1.0), disp)
+
+
+def _checklist(page: Page, spec: dict, key: str) -> Optional[dict]:
+    """Several checkboxes shown as one value: 'KSSL: Enabled\nDUL: Enabled'."""
+    parts, n = [], 0
+    for it in spec["items"]:
+        r = _checkbox(page, {"label": it["label"], "min_score": it.get("min_score", spec.get("min_score", 80))}, key)
+        if r is None:
+            return None                      # all or nothing: a half-read list is not shown
+        parts.append(f"{it['name']}: {r['display']}")
+        n += 1
+    disp = "\n".join(parts)
+    return _result(key, disp, disp, 0.8, disp.replace("\n", "; "))
+
+
 KINDS = {"policy_list": _policy_list, "toggle": _toggle, "checkbox": _checkbox, "all_checked": _all_checked, "radio": _radio,
          "radio_rows": _radio_rows, "text": _text, "toggles": _toggles, "number_box": _number_box,
-         "radio_ordered": _radio_ordered, "value_right": _value_right, "value_list": _value_list}
+         "radio_ordered": _radio_ordered, "value_right": _value_right, "value_list": _value_list,
+         "count": _count, "latest_date": _latest_date, "row_blue": _row_blue, "row_word": _row_word,
+         "collect": _collect, "checklist": _checklist}
 
 
 def page_scope(page: Page, specs: dict) -> dict[str, str]:
@@ -989,6 +1208,12 @@ def read_page(page: Page, specs: dict, wanted: Optional[set] = None) -> list[dic
         if wanted is not None and key not in wanted and not key.startswith("license"):
             continue
         if spec.get("not_page") and page.has_any(spec["not_page"]):
+            continue
+        # exact regexes over the page text, where fuzzy phrases are too loose
+        # ("Inbound Protection" vs "Outbound Protection")
+        if spec.get("page_re") and not re.search(spec["page_re"], page.text, re.I):
+            continue
+        if spec.get("not_page_re") and re.search(spec["not_page_re"], page.text, re.I):
             continue
         pg = page.plain if spec.get("pass") == "plain" else page
         if spec.get("page") and not page.has_any(spec["page"]):
@@ -1042,15 +1267,29 @@ def run(docx_path, cache_path, pack: str = "apexone_sep", progress=print, tick=N
     data.setdefault("images", {})
     raw = data.setdefault("ocr_pages", {})
     shots = extract_images(docx_path)
+    if not specs.get("fields"):              # nothing to read for this product: no OCR pass at all
+        progress("OCR: this product reads no settings from screenshots - fill them in on the website")
+        return []
+    ocr_opts = specs.get("ocr") or {}
+    scale = int(ocr_opts.get("scale", SCALE))
+    stretch = tuple(ocr_opts["stretch"]) if ocr_opts.get("stretch") else None
+    mode = ",".join(m for m in ("crop", "sparse") if ocr_opts.get(m))
+    # raw OCR words from earlier builds; the screenshots not read yet are OCR'd on all cores first
+    WORDS_CACHE.clear()
+    WORDS_CACHE.update(data.get("ocr_words") or {})
+    new = [sh for sh in shots if f"{sh.sha1}:{spec_hash}" not in raw]
+    if new:
+        progress(f"  OCR {len(new)} screenshots...")
+        prefetch_words([(sh.data, scale, stretch, mode) for sh in new],
+                       tick=tick)
     per_page, done = [], 0
     for n_shot, shot in enumerate(shots, 1):
         tag = f"{shot.sha1}:{spec_hash}"
         if tag not in raw:
-            ocr_opts = specs.get("ocr") or {}
             page = Page(shot.data, shot.filename.split("/")[-1],
                         stretch=tuple(ocr_opts["stretch"]) if ocr_opts.get("stretch") else None,
                         scale=int(ocr_opts.get("scale", SCALE)), section=shot.section,
-                        checkbox_style=ocr_opts.get("checkbox_style", "fill"))
+                        checkbox_style=ocr_opts.get("checkbox_style", "fill"), mode=mode)
             raw[tag] = {"file": shot.filename, "section": shot.section,
                         "results": read_page(page, specs), "dates": page_dates(page.text)}
             done += 1
@@ -1074,8 +1313,10 @@ def run(docx_path, cache_path, pack: str = "apexone_sep", progress=print, tick=N
         f["quote"] = f"{origin.get(f['key'], '')}: {f.get('quote', '')}".strip(": ")
     data["images"]["ocr:aggregate"] = {"index": 0, "file": "OCR (all screenshots)", "section": "",
                                        "model": "ocr-tesseract", "page": "", "fields": fields}
+    used = {sh.sha1 for sh in shots}                 # keep the words of these screenshots only
+    data["ocr_words"] = {k: v for k, v in WORDS_CACHE.items() if k.split(":")[0] in used}
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    cache_path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     progress(f"OCR: {len(shots)} screenshots ({done} newly read), {len(fields)} settings recognised")
     return fields
 
@@ -1162,6 +1403,16 @@ def aggregate(per_page: list[list[dict]], specs: dict) -> list[dict]:
                      if not (r.get("policy") and r["key"].split(".", 1)[0] in chosen
                              and r["policy"] != chosen[r["key"].split(".", 1)[0]][0])]
                     for results in per_page]
+    fields = specs.get("fields", {})
+
+    def _rank(r):
+        # `prefer`: the setting counts as on when any policy has it on (one rule per
+        # detection type), so a reading with that value beats a more confident other one
+        sp = fields.get(r["key"]) or {}
+        if sp.get("prefer") == "max":                  # e.g. the licence that runs longest
+            return (str(r["value"]), r["confidence"])
+        return ("prefer" in sp and str(r["value"]) == str(sp["prefer"]), r["confidence"])
+
     best: dict[str, dict] = {}
     toggles: dict[str, dict] = {}
     for results in per_page:
@@ -1172,7 +1423,7 @@ def aggregate(per_page: list[list[dict]], specs: dict) -> list[dict]:
                 agg["off"] += r["partial"]["off"]
                 agg["pages"].append(r["partial"]["page"])
             elif "key" in r and "value" in r:
-                if r["key"] not in best or r["confidence"] > best[r["key"]]["confidence"]:
+                if r["key"] not in best or _rank(r) > _rank(best[r["key"]]):
                     best[r["key"]] = r
     for scope, (name, why) in chosen.items():
         if f"{scope}.name" in best:

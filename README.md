@@ -342,10 +342,16 @@ type), the total number of detections and one section per threat type (top
 senders, top recipients, Action pie, closing line); Content, Attachment and
 Anomaly are in the overall chart only.
 
-CEGP settings are **filled in on the website** (*Fill in settings* - dropdowns
-for every row of the overview table, plus the licence name and the Flex credits
-left): the console screenshots are too small to read reliably, so new CEGP
-reports start in *Fill in manually* mode. The gap table lists general gaps,
+CEGP settings are **read from the screenshots** Word file (OCR, about two thirds
+of the overview rows on a 1366x768 console capture) and the rest are filled in on
+the website (*Fill in settings* - dropdowns for every row, plus the licence name
+and the Flex credits left); *Fill in manually* skips the screenshots altogether.
+The OCR reads only the dark console area of each capture (the browser bar, Teams
+frame and taskbar are cut off), uses all CPU cores, and keeps the words it read
+per image, so changing a rule or uploading the same screenshots again needs no
+new OCR pass. Rows it cannot read reliably (IP reputation level, SPF / DKIM /
+DMARC actions, Time-of-Click, quarantine permissions, outbound TLS / DKIM / DMARC,
+most of Administration) stay "Not captured". The gap table lists general gaps,
 then *Inbound Protection:* and *Outbound Protection:*.
 
 ## Code layout: one tool, one folder per product

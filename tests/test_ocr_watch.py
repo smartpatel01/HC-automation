@@ -160,3 +160,80 @@ def test_policy_choice_without_list_and_with_one_policy():
     one = [[_r("exo.name", "Policy A")], [_r("exo.asp", True)], [_r("spo.name", "S")], [_r("spo.va", True)]]
     res = {r["key"]: r for r in ocr.aggregate(ocr.tag_policies(one), {"fields": {}})}
     assert res["exo.asp"]["value"] is True and res["spo.va"]["value"] is True
+
+
+# ---------------- CEGP OCR helpers (dark console, sparse layout) -----------------------
+
+def _text_page(text: str) -> ocr.Page:
+    p = ocr.Page.__new__(ocr.Page)
+    p.img, p.name, p.words, p.lines, p.text = np.zeros((10, 10, 3), np.uint8), "t", [], [], text
+    return p
+
+
+def test_dark_area_crops_the_browser_chrome():
+    g = np.full((300, 400), 240, np.uint8)            # light browser window
+    g[40:280, 10:390] = 20                            # dark console inside it
+    assert ocr._dark_area(g) == (10, 40, 390, 280)
+
+
+def test_sparse_words_are_regrouped_into_rows():
+    # text, x, y, w, h, block, par, line - sparse mode gives every word its own block
+    words = [["Malformed", 100, 50, 60, 10, 1, 1, 1], ["messages.", 165, 51, 55, 10, 2, 1, 1],
+             ["Quarantine", 600, 52, 60, 10, 3, 1, 1], ["Next", 100, 80, 30, 10, 4, 1, 1]]
+    rows = ocr._rows(words)
+    line = {w[0]: tuple(w[5:]) for w in rows}
+    assert line["Malformed"] == line["messages."]            # same row, close together
+    assert line["Quarantine"] != line["Malformed"]           # same row but far right: own line
+    assert line["Next"] != line["Malformed"]
+
+
+def test_count_reads_the_pager_or_counts_rows():
+    spec = {"records": True, "re": r"\d\d/\d\d/20\d\d \d\d:\d\d:\d\d(?!\s*by)"}
+    assert ocr._count(_text_page("Rules\nRecords: 1-9/9 | per page"), spec, "k")["value"] == 9
+    rows = "a 11/27/2026 13:23:55\nb 11/27/2026 12:13:18\nc 12/02/2022 14:51:52 by admin"
+    assert ocr._count(_text_page(rows), spec, "k")["value"] == 2
+    yes_no = dict(spec, map=[{"min": 1, "display": "Configured"}, {"max": 0, "display": "Not Configured"}])
+    assert ocr._count(_text_page("Records: @-0/0"), yes_no, "k")["display"] == "Not Configured"
+
+
+def test_latest_date_takes_the_longest_licence_and_the_next_line():
+    text = ("Vision One Email and Collaboration Security - Essentials\n85,168 @ 2029-01-18\n"
+            "Vision One Email and Collaboration Security - Essentials\n42,584 @ 2027-01-18\n"
+            "Other product 2031-01-01")
+    r = ocr._latest_date(_text_page(text), {"row_re": "Email and Collaboration"}, "license.expiry")
+    assert (r["value"], r["display"]) == ("2029-01-18", "18 Jan 2029")
+
+
+def test_collect_joins_distinct_actions():
+    text = "Security Risks\nBypass Yes 06/10/2026\nAnomalies\nQuarantine Yes\nBypass"
+    r = ocr._collect(_text_page(text), {"re": r"^\W*(Bypass|Quarantine)\b"}, "k")
+    assert r["display"] == "Bypass, Quarantine"
+
+
+def test_prefer_makes_any_enabled_rule_win():
+    specs = {"fields": {"k": {"prefer": True}, "d": {"prefer": "max"}}}
+    pages = [[ocr._result("k", False, "Disabled", 0.95, ""), ocr._result("d", "2027-01-18", "x", 0.9, "")],
+             [ocr._result("k", True, "Enabled", 0.6, ""), ocr._result("d", "2029-01-18", "y", 0.5, "")]]
+    got = {r["key"]: r["display"] for r in ocr.aggregate(pages, specs)}
+    assert got == {"k": "Enabled", "d": "y"}
+
+
+def test_product_without_fields_skips_ocr(tmp_path, monkeypatch):
+    from tmhc.sources import screenshots
+    monkeypatch.setattr(ocr, "load_specs", lambda pack: {"fields": {}})
+    monkeypatch.setattr(screenshots, "extract_images", lambda p: [object()] * 3)
+    monkeypatch.setattr(ocr, "prefetch_words", lambda *a, **k: pytest.fail("OCR should not run"))
+    assert ocr.run(tmp_path / "x.docx", tmp_path / "cache.json", "none", progress=lambda m: None) == []
+
+
+def test_words_are_reused_between_builds(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ocr, "ocr_words", lambda data, scale, stretch, mode="": calls.append(1) or [])
+    img = np.full((40, 40, 3), 20, np.uint8)
+    data = cv2.imencode(".png", img)[1].tobytes()
+    ocr.WORDS_CACHE.clear()
+    ocr.Page(data, "a", stretch=(20, 90), scale=2)
+    ocr.Page(data, "a", stretch=(20, 90), scale=2)            # same image: no second OCR pass
+    assert calls == [1]
+    ocr.prefetch_words([(data, 2, (20, 90), "")], workers=1)  # already cached: nothing to do
+    assert calls == [1]

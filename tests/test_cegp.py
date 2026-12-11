@@ -166,7 +166,7 @@ def test_website_cegp_report_is_filled_in_manually(site, tmp_path):
     client, inbox = site
     page = client.get("/new?product=CEGP").text
     assert "Cloud Email Gateway Protection" in page and "Spam and the other threats" in page
-    assert re.search(r'name="fill_mode" value="manual" checked', page)
+    assert re.search(r'name="fill_mode" value="ocr" checked', page)      # screenshots by default
     r = client.post("/new", data={"client_name": "Acme Mail", "product": "Cloud Email Gateway Protection",
                                   "fill_mode": "manual"},
                     files={"logs_zip": ("logs.zip", _logs_zip(tmp_path / "l.zip").read_bytes())},

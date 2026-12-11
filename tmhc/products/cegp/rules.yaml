@@ -4,7 +4,8 @@
 #
 # One overview table, row for row as in the analysts' Nov 2026 reports
 # (report_template.docx, tools/row_map.yaml). The settings are filled in on the
-# website checklist (dropdowns); the detections come from the logs zip.
+# website checklist (dropdowns) where OCR (ocr.yaml) could not read them; the
+# detections come from the logs zip.
 #
 # Gap table: general gaps first, then "Inbound Protection:" (cegp.ib.*) and
 # "Outbound Protection:" (cegp.ob.*) - plugin.py groups them. gap_rank orders
