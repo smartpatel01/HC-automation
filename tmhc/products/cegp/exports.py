@@ -161,7 +161,7 @@ def count_sentence(ttype: str, info: dict, m: dict) -> str:
     n, frm, to = info["count"], m.get("period_from_short", ""), m.get("period_to_short", "")
     if n == 1:
         return f"There was only **1** detection of **{ttype}** triggered from {frm} to {to}."
-    return f"There was a total of **{n:,}** detections of **{ttype}** triggered from {frm} to {to}."
+    return f"There were **{n:,}** detections of **{ttype}** triggered from {frm} to {to}."
 
 
 CHECK_BYPASSED = "Kindly check the Bypassed email and take necessary action accordingly."

@@ -97,7 +97,7 @@ def build_deck(deck: Deck, hc: HealthCheck, logs: Optional[Path], product: str) 
         bar_chart(s, "CHART_2", f"Endpoints in {title}" if prefix not in ("C&C ",) else "Endpoints Having C&C Detection",
                   _top(rows, host_col, 10))
         n = len(rows)
-        verb = "There were" if prefix in ("VM ", "SG ", "WV ") else "There was a total of"
+        verb = "There were"
         period = "from the last 30 days" if prefix == "SG " else "from last 30 days" if prefix in ("VM ", "WV ") \
             else "for last 30 days"
         lines = [f"{verb} **{n}** detection{'s' if n != 1 else ''} of {noun} {period} on {when}."]
@@ -172,7 +172,7 @@ def _bm_slides(deck: Deck, rows: list[dict], when: str) -> None:
     _title(s, "Behaviour Monitoring Detection")
     bar_chart(s, "CHART_1", "BM Detection By Policy", _top(rows, "Rule Name", 8), 8)
     bar_chart(s, "CHART_2", "BM Detection on Endpoints", _top(rows, "Endpoint", 10))
-    lines = [f"There was a total of **{len(rows)}** detections of Behaviour Monitoring for last 30 days on {when}."]
+    lines = [f"There were **{len(rows)}** detections of Behaviour Monitoring for last 30 days on {when}."]
     for name, cnt in _top(rows, "Rule Name", 2):
         sub = [r for r in rows if r.get("Rule Name") == name]
         hosts = [h for h, _ in _top(sub, "Endpoint", 4)]

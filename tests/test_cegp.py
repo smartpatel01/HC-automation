@@ -70,7 +70,7 @@ def test_logs_are_unzipped_merged_and_counted(tmp_path):
     assert ("[blank]", 3) in apt["senders"]
     assert dict(ph["recipients"]) == {"user1@acme.example": 5, "user2@acme.example": 2, "user3@acme.example": 2}
     assert cegp_exports.count_sentence("Phishing", ph, m).replace("**", "") == \
-        "There was a total of 7 detections of Phishing triggered from 01 Oct to 31 Oct 2026."
+        "There were 7 detections of Phishing triggered from 01 Oct to 31 Oct 2026."
     assert [x.replace("**", "") for x in cegp_exports.action_lines("Advanced Persistent Threat", apt)] == \
         ["All the detections have been Quarantined; No further action required."]
     assert [x.replace("**", "") for x in cegp_exports.action_lines("Phishing", ph)] == \

@@ -33,7 +33,7 @@ def build_deck(deck: Deck, hc: HealthCheck, logs: Optional[Path], product: str) 
     lines = []
     if m.get("period_from"):
         lines.append(f"We collected logs from {m['period_from']} to {m['period_to']}.")
-        lines.append(f"The total number of detections in the **{m.get('month_abbr', '')}** Month was "
+        lines.append(f"The total number of detections in the **{m.get('month_abbr', '')}** Month is "
                      f"**{m.get('total_detections_text', '0')}**.")
     _text(s, lines or ["No detection logs were provided."])
 
