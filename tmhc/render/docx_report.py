@@ -42,9 +42,16 @@ def _headline(text: str) -> str:
 
 
 def _ordinal(d: dt.date) -> str:
-    n = d.day
-    suf = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n:02d}{suf} {d.strftime('%b %Y')}"
+    """The health-check date in the summary: "01 Dec 2026" (the analysts dropped the "01st")."""
+    return d.strftime("%d %b %Y")
+
+
+# defaults of a new install's config: printed as blank, as the analysts leave them
+PLACEHOLDER_NAMES = {"approver name", "account owner", "your name"}
+
+
+def _person(name: str) -> str:
+    return "" if (name or "").strip().lower() in PLACEHOLDER_NAMES else (name or "")
 
 
 def executive_findings(hc: HealthCheck, short: str = "SEP") -> list[str]:
@@ -276,9 +283,9 @@ def render(hc: HealthCheck, out_path: str | Path, template: str | Path = DEFAULT
         "{{quarter}}": hc.quarter,
         "{{report_date}}": hc.report_date,
         "{{check_date}}": hc.check_date_display or hc.check_date,
-        "{{prepared_by}}": hc.prepared_by,
-        "{{approved_by}}": hc.approved_by,
-        "{{account_owner}}": hc.account_owner,
+        "{{prepared_by}}": _person(hc.prepared_by),
+        "{{approved_by}}": _person(hc.approved_by),
+        "{{account_owner}}": _person(hc.account_owner),
         "{{location}}": hc.location,
         "{{customer_attendance}}": hc.attendees_customer,
         "{{trend_attendance}}": hc.attendees_trend or hc.prepared_by,

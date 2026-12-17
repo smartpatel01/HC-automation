@@ -166,8 +166,8 @@ def computers_facts(path: Path, latest_windows: str = "", latest_linux: str = ""
     m.update(deployed_agents=c.total, critical=crit, warning=warn, managed=managed, unmanaged=unmanaged)
     m["critical_reasons"] = ", ".join(c.reasons("Critical"))
     m["warning_reasons"] = ", ".join(c.reasons("Warning"))
-    m["critical_line"] = f"{crit} Critical agents: {m['critical_reasons']}" if crit else "No Critical agents"
-    m["warning_line"] = f"{warn} Warning agents: {m['warning_reasons']}" if warn else "No Warning agents"
+    m["critical_line"] = f"{crit} Critical: {m['critical_reasons']}" if crit else "No Critical agents"
+    m["warning_line"] = f"{warn} Warning: {m['warning_reasons']}" if warn else "No Warning agents"
 
     # agent versions
     lw = latest_windows or c.newest_seen(True)
@@ -177,7 +177,7 @@ def computers_facts(path: Path, latest_windows: str = "", latest_linux: str = ""
     outdated = c.outdated
     m["outdated_agents"] = outdated
     lines = [f"{v} {ENDASH} {n}" for v, n in sorted(c.versions.items(),
-                                                    key=lambda kv: (-kv[1], [-x for x in version_key(kv[0])]))]
+                                                    key=lambda kv: [-x for x in version_key(kv[0])])]
     if outdated == c.total and c.total:
         lines.append(f"Agents outdated {ENDASH} all")
         m["outdated_phrase"] = "All"
@@ -191,7 +191,7 @@ def computers_facts(path: Path, latest_windows: str = "", latest_linux: str = ""
     if check_date:
         try:
             import datetime as dt
-            dated = f" (dated {dt.date.fromisoformat(check_date).strftime('%d-%m-%y')})"
+            dated = f" (dated {dt.date.fromisoformat(check_date).strftime('%d %b %Y')})"
         except ValueError:
             dated = ""
     facts.append(Fact("swp.inventory.deployed", c.total,
@@ -203,8 +203,9 @@ def computers_facts(path: Path, latest_windows: str = "", latest_linux: str = ""
     cs = c.component_status
     up, out, unk = cs.get("Up-to-Date", 0), cs.get("Out-of-Date", 0), cs.get("Unknown", 0)
     m.update(up_to_date=up, out_of_date=out, update_unknown=unk)
-    facts.append(Fact("swp.inventory.component_status", out + unk,
-                      f"Up-to-date - {up}\nOut-of-Date - {out}\nUnknown: {unk}", Source.AGENT_LIST, evidence=ev))
+    shown = [f"{label}: {n}" for label, n in (("Up-to-date", up), ("Out-of-date", out), ("Unknown", unk)) if n]
+    facts.append(Fact("swp.inventory.component_status", out + unk, "\n".join(shown) or "No computers",
+                      Source.AGENT_LIST, evidence=ev))
 
     pol = c.policies
     m["without_policy"] = pol.get("None", 0)
@@ -298,8 +299,8 @@ def policy_facts(path: Path) -> tuple[list[Fact], dict[str, Any]]:
         cfg = (am.findtext("Name") or "").strip()
         e = f"{ev}: {cfg}"
 
-        def add(k, val, disp):
-            facts.append(Fact(f"swp.{which}.{k}", val, disp, Source.POLICY_EXPORT, evidence=e))
+        def add(k, val, disp):              # per policy: Windows and Linux scan settings differ
+            facts.append(Fact(f"{scope}.{which}.{k}", val, disp, Source.POLICY_EXPORT, evidence=e))
 
         for k, tag in (("dim", "DynamicIntelligenceMode"), ("pml", "TrendxScanEnabled"),
                        ("bm", "SuspiciousActivityDetection"), ("amsi", "AmsiScriptScanEnabled"),

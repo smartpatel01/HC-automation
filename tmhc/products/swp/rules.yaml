@@ -28,7 +28,7 @@ server:
         - {component: DSM Relay Nodes, recommended: "3", key: swp.relay.count, check: {gte: 3}, fail: info}
         - {component: DSA Version, recommended: "The latest are: {m.latest_dsa_windows}(Windows) {m.latest_dsa_linux} (Linux)",
            key: swp.inventory.agent_versions, check: zero, gap_rank: 1,
-           gap: "{m.outdated_subject} running on an older version, recommended to upgrade to the latest version. The latest version is {m.latest_dsa_windows} for windows and {m.latest_dsa_linux}  for Linux  platforms."}
+           gap: "{m.outdated_subject} running on an older version, recommended to upgrade to the latest version. The latest version is {m.latest_versions_text} platforms."}
         - {component: Deployed Agents, recommended: "Purchased License: {m.license_seats} seats", key: swp.inventory.deployed,
            check: seats_cover}
         - {component: Agent status, recommended: All managed, key: swp.inventory.status_health, check: zero, show: false, gap_rank: 2,
@@ -39,11 +39,11 @@ server:
            gap: "In Schedule task scan computer for malware is not configured. It is recommended to configure scheduled scans for all computers to continuous protection and proactive threat detection."}
         - {component: Scheduled Task, recommended: Recommendation Scan, key: swp.task.recommendation_scan, check: enabled, gap_rank: 6,
            gap: "In schedule tasks, Scan computers for recommendation is not configured, recommended to configure it for all the computers."}
-        - {component: Syslog /SIEM Server, recommended: Configured, key: swp.siem, check: enabled, fail: info, gap_rank: 8,
+        - {component: Syslog /SIEM Server, recommended: Configured, key: swp.siem, check: enabled, gap_rank: 8,
            gap: "SIEM is not configured, recommended to configure it to send events to an external Syslog."}
         - {component: Patterns & Components Update Status, recommended: Up to date, key: swp.inventory.component_status,
            check: zero, gap_rank: 3,
-           gap: "{m.out_of_date} computers are outdated and {m.update_unknown} computers are unknown in Component Update Status, recommended to check the communication and perform a component update again. Apply component updates | TrendAI™ "}
+           gap: "{m.component_gap_subject} in Component Update Status, recommended to check the communication and perform a component update again. Apply component updates | TrendAI™ "}
         - {component: Multi factor Authentication, recommended: Enable, key: swp.mfa, check: enabled,
            gap: "Multi-factor authentication is disabled, recommended to enable it for all accounts."}
         - {component: Smart Feed back, recommended: Enable, key: swp.smart_feedback, check: enabled}
@@ -56,7 +56,6 @@ server:
         - {component: Inactive agent cleanup, recommended: Enable, key: swp.inactive_cleanup, check: enabled}
         - {component: Alert Configuration, recommended: Enabled, key: swp.alert_email, check: enabled, fail: info, gap_rank: 7,
            gap: "In Alert Settings, Alert Event Forwarding is not configured; it is recommended to configure it to ensure timely notifications for important security events."}
-        - {component: Agent Upgrade, recommended: Enabled (Auto upgrade during activation), key: swp.agent_upgrade, check: enabled, pass: info}
         - {component: Asynchronous Tasks, recommended: Enabled, key: swp.async_tasks, check: enabled, fail: info}
 
 policy:
@@ -65,6 +64,7 @@ policy:
     - {id: win, name: "{m.win_policy_name}", default_name: Windows_Server}
     - {id: lin, name: "{m.lin_policy_name}", default_name: Linux Server}
   both_heading: "In Both {names} Policy"
+  both_join: " Policy & "
   only_heading: "In {name} only"
   groups:
     - heading: "Policy Effectiveness – {name}"
@@ -76,7 +76,7 @@ policy:
         - {component: Device Control, recommended: Licensed | Enabled, key: "{p}.mod.dc", check: enabled, fail: info, gap_only: [win],
            gap: "Device Control module is disabled, recommended to enable it for windows platform. The Device Control module regulates access to external storage devices that are connected to computers. Device Control helps prevent data leaks and combined with file scanning, helps guard against security risks."}
         - {component: Application Control (optional), recommended: Licensed | Enabled, key: "{p}.mod.ac", check: enabled, fail: info,
-           gap: "Application Control module is disabled, recommended to enable it. Application control continuously monitors for software changes on your protected servers. Based on your policy configuration, application control either prevents unauthorized software from running until it is explicitly allowed or allows unauthorized software until it is explicitly blocked."}
+           gap: "Application Control(Optional) module is disabled, recommended to enable it. Application control continuously monitors for software changes on your protected servers. Based on your policy configuration, application control either prevents unauthorized software from running until it is explicitly allowed or allows unauthorized software until it is explicitly blocked."}
         - {component: Firewall (optional), recommended: Licensed | Enabled, key: "{p}.mod.fw", check: enabled, fail: info,
            gap: "Firewall module is disabled (Optional), Recommended to enable it. The Firewall module is for controlling incoming and outgoing traffic and it also maintains firewall event logs for audits."}
         - {component: Intrusion Prevention, recommended: Licensed | Enabled, key: "{p}.mod.ips", check: enabled,
@@ -99,49 +99,71 @@ policy:
         - {component: Perform ongoing recommendation Scan, recommended: Configure Disable if schedule task is enabled,
            key: "{p}.reco_scan", check: info}
         - {component: CPU Usage Control (Linux), recommended: Enabled, key: "{p}.cpu_control", check: {in: [Low, Medium]}, pass: info, fail: info}
+        - {component: Network Engine Mode, recommended: Inline, key: "{p}.engine_mode", check: {contains: inline}, choices: [Inline, Tap],
+           gap: "Network Engine Mode is set to Tap, recommended to set it to Inline so that the agent can block malicious traffic instead of only detecting it."}
         - {component: Failure Response, recommended: Enabled - Fail Open, key: "{p}.failure_response", check: {contains: open}}
         - {component: Event Forwarding & on Each Policies, recommended: Custom syslog server/SIEM collector,
            key: "{p}.event_forwarding", check: enabled, fail: info}
     - heading: Real-Time Scan Configuration
       rows:
-        - {component: Dynamic Intelligent mode, recommended: Enable, key: swp.rt.dim, check: enabled,
+        - {component: Dynamic Intelligent mode, recommended: Enable, key: "{p}.rt.dim", check: enabled,
            gap: "In Realtime scan, Dynamic Intelligence Mode is disabled, recommended to enable it so the agent automatically adjusts monitoring levels based on detected threats."}
-        - {component: Predictive Machine Learning, recommended: Enable, key: swp.rt.pml, display_key: swp.rt.pml_display, check: enabled,
+        - {component: Predictive Machine Learning, recommended: Enable, key: "{p}.rt.pml", display_key: "{p}.rt.pml_display", check: enabled,
            gap: "In Realtime scan, Predictive Machine Learning is disabled, recommended to enable it."}
-        - {component: Behavior Monitoring, recommended: Enable, key: swp.rt.bm_action, display_key: swp.rt.bm_display,
+        - {component: Behavior Monitoring, recommended: Enable, key: "{p}.rt.bm_action", display_key: "{p}.rt.bm_display",
            check: {not_in: [Pass]},
            gap: "In Realtime scan, Behavior Monitoring is Enabled with Pass Action, recommended to set the ActiveAction for better protection from ransomware."}
-        - {component: Windows AMSI, recommended: Enable, key: swp.rt.amsi, check: enabled}
-        - {component: Spyware/Grayware Scan, recommended: Enable, key: swp.rt.spyware, check: enabled}
-        - {component: IntelliTrap, recommended: Enable, key: swp.rt.intellitrap, check: enabled}
-        - {component: Process Memory Scan, recommended: Enable, key: swp.rt.pms, check: enabled}
-        - {component: Scan Exclusions, recommended: As per Application requirements, key: swp.rt.exclusions, check: info}
-        - {component: Scan Compressed Files, recommended: Enable, key: swp.rt.compressed, check: enabled}
-        - {component: Scan Embedded Microsoft Office Objects, recommended: Enable, key: swp.rt.ole, check: enabled}
-        - {component: Remediation Actions, recommended: Custom, key: swp.rt.actions, check: {contains: Custom}, fail: info}
+        - {component: Windows AMSI, recommended: Enable, key: "{p}.rt.amsi", check: enabled, only: [win]}
+        - {component: Spyware/Grayware Scan, recommended: Enable, key: "{p}.rt.spyware", check: enabled}
+        - {component: IntelliTrap, recommended: Enable, key: "{p}.rt.intellitrap", check: enabled}
+        - {component: Process Memory Scan, recommended: Enable, key: "{p}.rt.pms", check: enabled, only: [win]}
+        - {component: Files and Folders to Scan, recommended: All Scannable files, key: "{p}.rt.files", check: {contains: all}, fail: info,
+           choices: [All directories and all files, Directory list, File list]}
+        - {component: Scan Exclusions, recommended: As per Application requirements, key: "{p}.rt.exclusions", check: info}
+        - {component: Real-Time scan, recommended: Read/Write, key: "{p}.rt.mode", check: {contains: "read/write"}, fail: info,
+           choices: [During Read/Write, Read/Write, Read only, Write only]}
+        - {component: Scan Compressed Files, recommended: Enable, key: "{p}.rt.compressed", check: enabled}
+        - {component: Scan Embedded Microsoft Office Objects, recommended: Enable, key: "{p}.rt.ole", check: enabled}
+        - {component: Remediation Actions, recommended: Custom, key: "{p}.rt.actions", check: {contains: Custom}, fail: info,
+           choices: [Custom, Use action Recommended by ActiveAction]}
+        - {component: Remediation Actions, recommended: Custom, key: "{p}.am.actions_custom", check: enabled, show: false, ask: false, gap_rank: 40,
+           gap: "In Anti-Malware Module, {deployed}, recommended to configure custom action for each virus/malware type with Quarantine action."}
         - {component: Smart Protection, recommended: Enable, key: "{p}.am.smart_scan", check: enabled}
     - heading: Scheduled Scan Configuration
       rows:
         - {component: Enable agent to trigger scheduled scans for malware, recommended: Enable, key: "{p}.am.sched_trigger", check: enabled, fail: info,
            gap: "Enable agent to trigger scheduled scans for malware is not enabled. Recommended to enable it to ensures scheduled scans run even if the agent cannot connect to Server & Workload Protection, maintaining consistent malware protection."}
         - {component: Schedule Scan, recommended: Enable Weekly Once Sunday 00:00 AM, key: swp.task.malware_scan, check: enabled}
-        - {component: Spyware/Grayware Scan, recommended: Enable, key: swp.sched.spyware, check: enabled}
-        - {component: Scan Exclusions, recommended: As per Application requirements, key: swp.sched.exclusions, check: info}
-        - {component: Scan Compressed Files, recommended: Enable, key: swp.sched.compressed, check: enabled}
-        - {component: Scan Embedded Microsoft Office Objects, recommended: Enable, key: swp.sched.ole, check: enabled}
-        - {component: Remediation Actions, recommended: Custom or recommended, key: swp.sched.actions, check: {contains: Custom}, fail: info}
+        - {component: Scan documents for exploits, recommended: "Enable : Scan for exploits against known critical vulnerabilities and aggressive detection of unknown suspicious exploits",
+           key: "{p}.sched.exploits", check: {contains: aggressive}, fail: info,
+           choices: ["Enabled: Scan for exploits against known critical vulnerabilities and aggressive detection of unknown suspicious exploits",
+                     "Enabled: Scan for exploits against known critical vulnerabilities only", Disabled]}
+        - {component: Spyware/Grayware Scan, recommended: Enable, key: "{p}.sched.spyware", check: enabled}
+        - {component: Files and Folders to Scan, recommended: All Scannable files, key: "{p}.sched.files", check: {contains: all}, fail: info,
+           choices: [All directories and all files, Directory list, File list]}
+        - {component: Scan Exclusions, recommended: As per Application requirements, key: "{p}.sched.exclusions", check: info}
+        - {component: Scan Compressed Files, recommended: Enable, key: "{p}.sched.compressed", check: enabled}
+        - {component: Scan Embedded Microsoft Office Objects, recommended: Enable, key: "{p}.sched.ole", check: enabled}
+        - {component: Remediation Actions, recommended: Custom or recommended, key: "{p}.sched.actions", check: {contains: Custom}, fail: info,
+           choices: [Custom, Use action Recommended Defaults]}
+        - {component: CPU Usage, recommended: Medium, key: "{p}.sched.cpu", check: {in: [Medium, High]}, choices: [Low, Medium, High],
+           gap: "In the Anti-Malware Module, CPU usage for Scheduled is configure as {deployed}. It is recommended to set it to Medium for optimal security."}
     - heading: Other modules
       rows:
         - {component: Web Reputation, recommended: Status – On, key: "{p}.state.wrs", check: enabled}
+        - {component: Security Level, recommended: Medium, key: "{p}.wrs.level", check: {in: [Medium, High]}, choices: [Low, Medium, High],
+           gap: "Web Reputation Security Level is set to Low, recommended to set it to Medium to block both dangerous and highly suspicious sites."}
         - {component: Exceptions, recommended: Approved & Blocked If any, key: "{p}.wrs.exceptions", check: info}
         - {component: Smart Protection, recommended: Enable, key: "{p}.wrs.smart_protection", check: enabled}
-        - {component: Device Control, recommended: Status – On, key: "{p}.state.dc", check: enabled, fail: info}
-        - {component: USB Mass Storage / USB Auto-Run Function / Mobile (MTP/PTP), recommended: Status, key: "{p}.dc.protocols", check: info}
-        - {component: Exceptions, recommended: Status – On, key: "{p}.dc.exceptions", check: info}
+        - {component: Device Control, recommended: Status – On, key: "{p}.state.dc", check: enabled, fail: info, only: [win]}
+        - {component: USB Mass Storage / USB Auto-Run Function / Mobile (MTP/PTP), recommended: Status, key: "{p}.dc.protocols", check: info, only: [win]}
+        - {component: Exceptions, recommended: Status, key: "{p}.dc.exceptions", check: info, only: [win]}
         - {component: Application Control (optional), recommended: Status – On, key: "{p}.state.ac", check: enabled, fail: info}
         - {component: Enforcement, recommended: Block, key: "{p}.ac.enforcement", check: info}
         - {component: Trust Entities, recommended: Allow or block to be specified, key: "{p}.ac.trust", check: info}
         - {component: Integrity Monitoring, recommended: Status – On, key: "{p}.state.im", check: enabled}
+        - {component: Real-time Scan, recommended: Enabled, key: "{p}.im.realtime", check: enabled,
+           gap: "In Integrity Monitoring Module, Realtime Scan is disabled; recommended to enable it to monitor entities for changes in real time and raise events when changes are detected."}
         - {component: Automatically implement Integrity Monitoring Rule Recommendations, recommended: "No", key: "{p}.im.auto_reco",
            check: disabled, fail: info}
         - {component: Advanced – CPU usage, recommended: Low, key: "{p}.im.cpu", check: {equals: Low}, fail: info}

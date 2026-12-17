@@ -76,9 +76,9 @@ def test_computers_facts(tmp_path):
     f = {x.key: x for x in facts}
     assert m["deployed_agents"] == 4 and m["critical"] == 1 and m["warning"] == 1 and m["managed"] == 2
     assert m["without_policy"] == 1
-    assert m["critical_line"] == "1 Critical agents: Offline"
+    assert m["critical_line"] == "1 Critical: Offline"
     assert m["outdated_agents"] == 3                       # LIN1 already runs the latest Linux build
-    assert f["swp.inventory.deployed"].display.startswith("4 Agents (dated 07-10-26)")
+    assert f["swp.inventory.deployed"].display.startswith("4 Agents (dated 07 Oct 2026)")
     assert f["win.mod.fw"].display == "Licensed | Disabled" and f["win.ips.behavior"].value == "Prevent"
 
 
@@ -101,8 +101,8 @@ def test_policy_gaps_grouped_both_and_only():
     hc.metrics.update(win_policy_name="Windows_Server", lin_policy_name="Linux Server")
     evaluate(hc, load_rules("swp"))
     texts = [(g.heading, g.text) for g in hc.gaps_policy]
-    assert texts[0] == (True, "In Both Windows_Server & Linux Server Policy")
-    assert texts[1][1].startswith("Application Control module is disabled")
+    assert texts[0] == (True, "In Both Windows_Server Policy & Linux Server Policy")
+    assert texts[1][1].startswith("Application Control(Optional) module is disabled")
     assert (True, "In Linux Server only") in texts
     assert not any(t == "In Windows_Server only" for _, t in texts)
     assert texts[-1][1].startswith("In General Setting, Agent Self Protection")
@@ -131,8 +131,8 @@ def test_swp_end_to_end_word_and_presentation(tmp_path):
     assert report.exists() and deck.exists(), hc.warnings
     d = docx.Document(str(report))
     text = "\n".join(p.text for p in d.paragraphs)
-    assert "1 Critical agents: Offline" in text and "Kindly remove .exe, .zip extension" in text
-    assert "07th Oct 2026" in text
+    assert "1 Critical: Offline" in text and "Kindly remove .exe, .zip extension" in text
+    assert "07 Oct 2026" in text
     findings = d.tables[1].rows[1].cells[-1].text
     assert "1 Computers are without policy." in findings
     from pptx import Presentation

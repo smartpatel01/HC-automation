@@ -19,6 +19,17 @@ def _add(hc: HealthCheck, key: str, value, display: str, like: Fact, note: str) 
                      confidence=like.confidence, evidence=f"derived: {note}"))
 
 
+def _today(hc: HealthCheck) -> dt.date:
+    """The day the report speaks for: its report date (a licence that ran out after the
+    check but before the report is written up is reported as expired), else the check date."""
+    from ...engine.evaluate import _to_date
+    for d in (hc.report_date, hc.check_date):
+        day = _to_date(d) if d else None
+        if day:
+            return day
+    return dt.date.today()
+
+
 def derive(hc: HealthCheck) -> None:
     f = hc.get
     m = hc.metrics
@@ -27,7 +38,11 @@ def derive(hc: HealthCheck) -> None:
     if exp:
         try:
             d = dt.date.fromisoformat(str(exp.value))
-            _add(hc, "swp.license_valid", exp.value, f"Valid till {d.strftime('%d-%m-%Y')}", exp, "license.expiry")
+            shown = (f"Valid till {d.strftime('%d-%m-%Y')}" if d >= _today(hc) else
+                     f"Expired on {d.strftime('%d %b %Y')}")                  # as the analysts write it
+            _add(hc, "swp.license_valid", exp.value, shown, exp, "license.expiry")
+            m["license_expired"] = d < _today(hc)
+            m["license_date_short"] = d.strftime("%d %b %Y")
             m["license_valid_long"] = d.strftime("%d %B %Y")         # 09 April 2028
             m["license_valid_us"] = d.strftime("%B %d, %Y")          # April 09, 2028
         except ValueError:
@@ -40,19 +55,36 @@ def derive(hc: HealthCheck) -> None:
     total, outdated = m.get("deployed_agents"), m.get("outdated_agents")
     if total and outdated is not None:
         m["outdated_subject"] = "All agents are" if outdated == total else f"{outdated} agents are"
+    lw, ll = m.get("latest_dsa_windows", ""), m.get("latest_dsa_linux", "")
+    m["latest_versions_text"] = (f"{lw} for windows & Linux" if lw and lw == ll else
+                                 f"{lw} for windows and {ll} for Linux")
+    out, unk = m.get("out_of_date", 0) or 0, m.get("update_unknown", 0) or 0
+    if total and out == total:
+        m["component_gap_subject"] = "All computers are outdated"
+    elif unk:
+        m["component_gap_subject"] = f"{out} computers are outdated and {unk} computers are unknown"
+    else:
+        m["component_gap_subject"] = f"{out} computers are outdated"
+    for p, default in (("win", "Windows_Server"), ("lin", "Linux_Servers")):
+        name = f(f"{p}.name")
+        m.setdefault(f"{p}_policy_name", name.display if name else default)
+    from ..cecp.derive import long_date
+    hc.report_date = long_date(hc.report_date)                     # cover: "11 Dec 2026"
 
-    for c in ("rt", "sched", "manual"):
-        excl = [f(f"swp.{c}.excl_{k}") for k in ("dir", "file", "ext")]
-        seen = [x for x in excl if x is not None]
-        if seen:
-            on = any(bool(x.value) for x in seen)
-            _add(hc, f"swp.{c}.exclusions", on, "Configured" if on else "Not Configured", seen[0],
-                 f"swp.{c}.excl_*")
-        for what in ("pml", "bm"):
-            st, act = f(f"swp.{c}.{what}"), f(f"swp.{c}.{what}_action")
-            if st is not None:
-                txt = st.display if not (act and st.value) else f"{st.display} ({act.display})"
-                _add(hc, f"swp.{c}.{what}_display", st.value, txt, st, f"swp.{c}.{what}(+action)")
+    for p in ("win", "lin"):
+        for c in ("rt", "sched", "manual"):
+            excl = [f(f"{p}.{c}.excl_{k}") for k in ("dir", "file", "ext")]
+            seen = [x for x in excl if x is not None]
+            if seen:
+                on = any(bool(x.value) for x in seen)
+                _add(hc, f"{p}.{c}.exclusions", on, "Configured" if on else "Not Configured", seen[0],
+                     f"{p}.{c}.excl_*")
+            for what in ("pml", "bm"):
+                st, act = f(f"{p}.{c}.{what}"), f(f"{p}.{c}.{what}_action")
+                if st is not None:
+                    txt = st.display if not (act and st.value) else f"{st.display} ({act.display})"
+                    _add(hc, f"{p}.{c}.{what}_display", st.value, txt, st, f"{p}.{c}.{what}(+action)")
+        _analyst_wording(hc, p)
 
     for p in ("win", "lin"):
         # options of a module that is off do not apply
@@ -80,6 +112,44 @@ def derive(hc: HealthCheck) -> None:
             if st is not None and not st.value:
                 _add(hc, f"{p}.{mod}.rules", None, "N/A", st, f"{p}.state.{mod} is off")
 
+
+
+def _analyst_wording(hc: HealthCheck, p: str) -> None:
+    """Values as the analysts write them in the policy tables, and the remediation-action finding."""
+    f = hc.get
+    reco = f(f"{p}.reco_scan")
+    if reco is not None and isinstance(reco.value, bool):                 # "No" / "Yes", not Disabled
+        hc.facts[f"{p}.reco_scan"] = Fact(f"{p}.reco_scan", reco.value, "Yes" if reco.value else "No",
+                                          source=reco.source, confidence=reco.confidence, evidence=reco.evidence)
+    cpu = f(f"{p}.cpu_control")
+    if cpu is not None and str(cpu.display) in ("Low", "Medium", "High", "Unlimited"):
+        hc.facts[f"{p}.cpu_control"] = Fact(f"{p}.cpu_control", cpu.value, f"Enabled ({cpu.display})",
+                                            source=cpu.source, confidence=cpu.confidence, evidence=cpu.evidence)
+    fwd = f(f"{p}.event_forwarding")
+    if fwd is not None and ("none" in str(fwd.display).lower() or not fwd.value):
+        hc.facts[f"{p}.event_forwarding"] = Fact(f"{p}.event_forwarding", False, "N/A", source=fwd.source,
+                                                 confidence=fwd.confidence, evidence=fwd.evidence)
+    # Remediation actions: not Custom in real-time / manual and scheduled scans -> one finding
+    parts = []
+    rt, sched = f(f"{p}.rt.actions"), f(f"{p}.sched.actions")
+
+    def said(x):                                     # the gap sentence's wording of an action setting
+        t = str(x.display).strip()
+        low = t.lower()
+        if "activeaction" in low:
+            return "Use action recommended by ActiveAction"
+        if "recommended default" in low:
+            return "Use recommended defaults"
+        return t
+    if rt is not None and "custom" not in str(rt.display).lower():
+        parts.append(f"Remediation Actions for Realtime and Manual is configured as {said(rt)}")
+    if sched is not None and "custom" not in str(sched.display).lower():
+        parts.append(f"{'Schedule Scan' if parts else 'Remediation Actions for Schedule Scan'} is configured as "
+                     f"{said(sched)}")
+    if rt is not None or sched is not None:
+        like = rt or sched
+        hc.add_fact(Fact(f"{p}.am.actions_custom", not parts, " and ".join(parts) or "Custom",
+                         source=like.source, confidence=like.confidence, evidence="derived: remediation actions"))
 
 
 def check_console_versions(hc: HealthCheck) -> None:

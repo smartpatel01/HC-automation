@@ -91,7 +91,7 @@ PRODUCTS: "OrderedDict[str, Product]" = OrderedDict((p.short, p) for p in [
             settings_exports=("the .cmpolicy policy export and the Apex One Security Agent List CSV (or a zip "
                               "with them)", ".cmpolicy,.csv,.zip"),
             detections="zip with the detection log CSVs (virus/malware, behaviour monitoring ...)"),
-    Product("SWP", "Server & Workload Protection", "swp", exec_label="Vision one Server and workload security",
+    Product("SWP", "Server & Workload Protection", "swp", exec_label="Vision one Server and workload Protection",
             build_fields=(("latest_dsa_windows", "Latest Windows agent build", "20.0.3.29020"),
                           ("latest_dsa_linux", "Latest Linux agent build", "20.0.3.28120")),
             evidence="Screenshots Word file + logs zip (Computers.csv, policy .xml exports, IPS / Log Inspection events)",

@@ -11,18 +11,30 @@ def findings(hc: HealthCheck) -> list[str]:
     f = hc.get
     out: list[str] = []
     name, seats = f("license.name"), f("license.seats")
+    total, outdated = m.get("deployed_agents"), m.get("outdated_agents")
     if m.get("license_valid_us"):
         lic = (name.display if name else "Server & Workload Protection").replace("™", "").replace(" - ", " \u2013 ")
+        if not lic.lower().startswith("trend"):
+            lic = f"TrendAI {lic}"
         units = f" with **{seats.display}** units" if seats else ""
-        out.append(f"**{lic}** license{units} is valid till **{m['license_valid_us']}.**")
-    total, outdated = m.get("deployed_agents"), m.get("outdated_agents")
+        if m.get("license_expired"):
+            managed = f" and **{total}** computers are currently being managed" if total else ""
+            out.append(f"**{lic}** license{units} is expired on **{m['license_date_short']}**{managed}. It is "
+                       f"recommended to contact your account manager to renew and purchase additional licenses to "
+                       f"ensure adequate license coverage.")
+        else:
+            out.append(f"**{lic}** license{units} is valid till **{m['license_valid_us']}.**")
     if outdated:
         who = "**All** computers are" if outdated == total else f"**{outdated}** computers are"
         out.append(f"{who} running on the older software version.")
     if m.get("critical") or m.get("warning"):
-        out.append(f"**{m.get('managed', 0)}** computers are in the managed state, **{m.get('warning', 0)}** computers "
-                   f"are in the warning state, and **{m.get('critical', 0)}** computers are in the critical state.")
-    if m.get("out_of_date") or m.get("update_unknown"):
+        def n(k, label):
+            v = m.get(k, 0) or 0
+            return f"**{v}** computer{'s are' if v != 1 else ' is'} in the {label} state"
+        out.append(f"{n('managed', 'managed')}, {n('critical', 'critical')}, and {n('warning', 'warning')}.")
+    if total and m.get("out_of_date") == total:
+        out.append("**All** computers are **out-of-date** in component update.")
+    elif m.get("out_of_date") or m.get("update_unknown"):
         parts = []
         if m.get("out_of_date"):
             parts.append(f"**{m['out_of_date']}** computers are **out-of-date**")
@@ -47,9 +59,11 @@ def findings(hc: HealthCheck) -> list[str]:
     if hc.gaps_policy:
         names = m.get("policy_names") or []
         if names:
-            joined = " and ".join(f"**{n}**" for n in names)
-            out.append(f"{joined} Polic{'ies are' if len(names) > 1 else 'y is'} not configured as per Trend Micro "
-                       f"Best Practices.")
+            if len(names) > 1:            # "A Policy and B Policies are not configured ..."
+                joined = " Policy and ".join(f"**{n}**" for n in names)
+                out.append(f"{joined} Policies are not configured as per TrendAI Best Practices.")
+            else:
+                out.append(f"**{names[0]}** Policy is not configured as per TrendAI Best Practices.")
     return out
 
 
@@ -74,9 +88,13 @@ def report_mapping(doc, hc, mapping: dict) -> None:
             status = "Concern"
     except (TypeError, ValueError):
         status = "Unknown"
+    if hc.metrics.get("license_expired"):
+        status = "Concern"
     mapping["{{m.license_status}}"] = status
     mapping["{{m.license_status_line}}"] = f"Status {status}"
-    seats_txt = seats if seats not in (None, "", "N/A") else "N/A"
+    seats_txt = seats if seats not in (None, "", "N/A") else ""
+    # no sentence when the seats are not known or the licence has run out (as the analysts do)
     mapping["{{m.license_sentence}}"] = (
+        "" if not seats_txt or hc.metrics.get("license_expired") else
         f"The license purchased is for {seats_txt} and is valid till {hc.metrics['license_valid_long']}."
         if hc.metrics.get("license_valid_long") else f"The license purchased is for {seats_txt}.")

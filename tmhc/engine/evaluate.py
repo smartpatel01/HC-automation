@@ -103,8 +103,10 @@ def _truthy(v: Any) -> bool:
     if isinstance(v, (tuple, list)):
         return bool(v) and all(_truthy(x) for x in v)
     if isinstance(v, str):
-        return _norm(v) in {"1", "true", "yes", "on", "enabled", "enable",
-                            "subscribed", "configured"}
+        n = _norm(v)
+        # "Enabled (Quarantine)", "Enabled (Weekly)" as typed in the analysts' tables
+        return n in {"1", "true", "yes", "on", "enabled", "enable", "subscribed", "configured"} or \
+            bool(re.match(r"(enabled|configured|yes)\s*\(", v.strip(), re.I))
     return bool(v)
 
 
@@ -162,7 +164,13 @@ def run_check(check: Any, fact: Fact, hc: HealthCheck) -> Optional[bool]:
         try:
             n = float(v)
         except (TypeError, ValueError):
-            return None
+            if isinstance(v, str) and _norm(v) in ("unlimited", "no limit"):
+                n = float("inf")                       # typed in by hand: "Unlimited"
+            else:
+                mt = re.match(r"\s*(\d+(?:\.\d+)?)", str(v))
+                if not mt:
+                    return None
+                n = float(mt.group(1))                 # "10 mins"
         return n <= float(arg) if kind == "lte" else n >= float(arg)
     if kind == "zero":
         try:
@@ -424,7 +432,7 @@ def _evaluate_scoped(hc: HealthCheck, b: "_Builder", pol: dict) -> None:
     both = [g[ids[0]] for r_id, g in sorted(by_rule.items()) if len(ids) > 1 and all(s in g for s in ids)]
     out: list[Gap] = []
     if both:
-        joined = " & ".join(names[s] for s in ids)
+        joined = pol.get("both_join", " & ").join(names[s] for s in ids)
         out.append(Gap(text=pol.get("both_heading", "In Both {names} Policy").replace("{names}", joined),
                        scope="policy", group="both", heading=True))
         for g in both:
