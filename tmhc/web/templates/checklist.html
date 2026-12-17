@@ -2,35 +2,71 @@
 {% block crumbs %}<a href="/clients">Clients</a><span>/</span><a href="{{ url }}">{{ prof.client_name }} &middot; {{ short }} {{ quarter }}</a><span>/</span>Step 2 &middot; Settings{% endblock %}
 {% block body %}
 {% include "_steps.html" %}
-<h1>Settings table and recommendations</h1>
-<p class="sub">Settings the policy export and logs don't cover. Values read from screenshots are pre-filled - check them. Fill what you know and save; the report rebuilds by itself. A blank field shows as "Not captured" in the report.
-{% if st.status in ('building','queued') %}<br><b>The report is building now</b> - you can fill and save already; it rebuilds again with your values.{% endif %}</p>
+<div class="head s2-head"><div><h1>Settings</h1>
+<p class="sub">{{ info[short].name }}{% if services %} &middot; {% for s in services if s.id in chosen %}{{ s.label }}{{ ', ' if not loop.last }}{% endfor %} <a href="{{ url }}?step=1">change</a>{% endif %}</p></div>
+<form method="post" action="{{ url }}/fill-mode" class="seg" role="radiogroup" aria-label="How to fill the settings">
+<button name="mode" value="ocr" class="{{ 'on' if not manual }}"{% if not manual %} aria-checked="true" type="button"{% endif %}>Read from screenshots</button>
+<button name="mode" value="manual" class="{{ 'on' if manual }}"{% if manual %} aria-checked="true" type="button"{% endif %}>Fill in manually</button></form></div>
+
 {% set zip_next = 'settings' %}{% include "_zippw.html" %}
-{% set ex = info[short].settings_exports %}{% if not manual or ex[0] %}
-<div class="card step-up"><h2>{{ 'Upload first' if manual else 'Screenshots and exports' }}</h2>
-<p class="muted" style="margin:0 0 10px">{% if not manual %}The settings are read from the console screenshots{% if ex[0] %} and from {{ ex[0] }}{% endif %}; check the values below after it has built.{% else %}Some rows of the table are filled from {{ ex[0] }} &ndash; upload them, then fill in the rest below.{% endif %}</p>
-{% if request.query_params.get('uploaded') %}<p class="msg ok">Uploaded &ndash; the report is being rebuilt; the values read appear here when it has finished.</p>{% endif %}
-{% if request.query_params.get('upload') == 'none' %}<p class="msg warn">Choose a file first, then Upload.</p>{% endif %}
-{% if settings_files %}<table class="files"><thead><tr><th>Uploaded for the settings</th><th>Size</th><th>Uploaded</th><th></th></tr></thead><tbody>
-{% for f in settings_files %}<tr><td>{{ f.name }}</td><td class="nowrap">{{ f.size }}</td><td class="muted nowrap">{{ f.at }}</td><td class="nowrap"><form method="post" action="{{ url }}/evidence/remove" onsubmit="return confirm('Remove {{ f.name|e }}? The report is rebuilt without it.')" style="margin:0"><input type="hidden" name="name" value="{{ f.name }}"><input type="hidden" name="next" value="settings"><button class="btn ghost small">Remove</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}
-<form method="post" action="{{ url }}/evidence" enctype="multipart/form-data" class="actions" data-upload style="margin-top:10px">
+{% if request.query_params.get('upload') == 'none' %}<p class="msg warn">Choose a file first.</p>{% endif %}
+{% set ex = info[short].settings_exports %}
+
+{% if not manual %}
+{# ---------------- from screenshots: upload, wait for the reading, then fill only what it missed ---------------- #}
+<div class="card upl-card"><div class="upl-row">
+<div class="upl-what"><span class="num">1</span><div><h2>Screenshots{% if ex[0] %} and exports{% endif %}</h2>
+<p class="muted">Word file (.docx) with the console screenshots{% if ex[0] %}, and {{ ex[0] }}{% endif %}. The settings are read from it automatically.</p></div></div>
+<form method="post" action="{{ url }}/evidence" enctype="multipart/form-data" data-upload data-autosubmit class="upl-form">
 <input type="hidden" name="next" value="settings"><input type="hidden" name="logs_mode" value="add">
-{% if not manual %}<div class="drop" style="flex:1"><label>Screenshots <span class="hint">Word file (.docx) with the console screenshots &ndash; replaces the previous one</span></label><input type="file" name="files" accept=".docx"></div>{% endif %}
-{% if ex[0] %}<div class="drop" style="flex:1"><label>Settings exports <span class="hint">{{ ex[0] }}</span></label><input type="file" name="files" accept="{{ ex[1] }}" multiple></div>{% endif %}
-<button class="btn ghost">Upload</button>
-<div class="upl" style="flex-basis:100%"><div class="bar big"><i></i></div><div class="live-detail">Uploading...</div></div></form>
-{% if checks %}<ul class="checks" style="margin-top:10px">{% for c in checks %}<li class="{{ c.split(':')[0] }}">{{ c }}</li>{% endfor %}</ul>{% endif %}</div>{% endif %}
-<form method="post" action="{{ url }}/checklist">
-{% if services and manual %}<div class="card"><h2 style="margin:0 0 4px">Filling in manually</h2><p class="muted" style="margin:0">Only the services selected for this client are shown: <b>{% for s in services if s.id in chosen %}{{ s.label }}{{ ', ' if not loop.last }}{% endfor %}</b>. To change them, use the service buttons in <a href="{{ url }}">Report details</a>.</p></div>
-{% elif services %}<div class="card svc-card-pick"><h2 style="margin:0 0 4px">Services the client has</h2>
-<p class="muted" style="margin:0 0 12px">Select the services this client uses &ndash; only their tables are shown below and put in the report. Saving with a different selection rebuilds the report with those service tables.</p>
-{% set svc_list = services %}{% set svc_on = chosen %}{% set svc_toggle = true %}{% include "_services.html" %}
-<p class="svc-changed msg warn" hidden style="margin:12px 0 0"><span>Service selection changed &ndash; <b>Save and rebuild report</b> (bottom of the page) to apply it.</span></p></div>{% endif %}
-{% set nmiss = layout|map(attribute='rows')|map('selectattr','edit')|map('list')|map('length')|sum %}
-{% if built and still %}<p class="msg warn">{{ still }} setting{{ 's' if still != 1 }} still "Not captured" in the last report &ndash; highlighted in the tables below.</p>{% elif built %}<p class="msg ok">Nothing is "Not captured" in the last report.</p>{% endif %}
-{% if extra %}<div class="card" style="padding:0"><div class="cl-report-head"><div><h2>Also used in the report</h2><div class="muted cl-cap">Licence, names and other details the summary uses</div></div></div><table class="cl-rtable">
-<thead><tr><th>Setting</th><th>Trend Recommended</th><th>Deployed</th><th>Where in the console</th></tr></thead>
-{% for r in extra %}{% set loop_id = 'x' ~ loop.index %}{% include "_clrow.html" %}{% endfor %}</table></div>{% endif %}
+<label class="pick btn{{ ' ghost' if shots }}">{{ 'Replace screenshots' if shots else 'Choose screenshots file' }}<input type="file" name="files" accept=".docx{% if ex[0] %},{{ ex[1] }}{% endif %}"{% if ex[0] %} multiple{% endif %} hidden></label>
+<div class="upl"><div class="bar big"><i></i></div><div class="live-detail">Uploading...</div></div></form></div>
+{% if settings_files %}<ul class="filelist">{% for f in settings_files %}<li><span>{{ f.name }}</span><span class="muted">{{ f.size }} &middot; {{ f.at }}</span>
+<form method="post" action="{{ url }}/evidence/remove" data-confirm="Remove {{ f.name|e }}? The report is rebuilt without it." onsubmit="return confirm(this.dataset.confirm)"><input type="hidden" name="name" value="{{ f.name }}"><input type="hidden" name="next" value="settings"><button class="linkbtn">Remove</button></form></li>{% endfor %}</ul>{% endif %}
+{% if checks %}<ul class="checks">{% for c in checks %}<li class="{{ c.split(':')[0] }}">{{ c }}</li>{% endfor %}</ul>{% endif %}</div>
+
+{% if not shots %}
+<div class="empty-state"><span class="num">2</span><div><b>Then fill in what could not be read</b>
+<p class="muted">After the screenshots have been read, the settings OCR could not read are listed here &ndash; only those. Prefer to type everything yourself? Switch to <i>Fill in manually</i> above.</p></div></div>
+{% elif reading %}
+<div class="card reading" data-reload-when-done="/api{{ url }}"><div class="spinner"></div><div><b>Reading the screenshots&hellip;</b>
+<p class="muted" style="margin:2px 0 0"><span data-detail>{{ st.detail or 'Waiting for the reader' }}</span> &ndash; this page refreshes by itself when it is done; you can leave it meanwhile.</p></div></div>
+{% endif %}
+{% endif %}
+
+{% if manual and ex[0] %}
+<div class="card upl-card"><div class="upl-row">
+<div class="upl-what"><div><h2>Settings exports</h2><p class="muted">{{ ex[0] }} &ndash; some rows below are filled from them.</p></div></div>
+<form method="post" action="{{ url }}/evidence" enctype="multipart/form-data" data-upload data-autosubmit class="upl-form">
+<input type="hidden" name="next" value="settings"><input type="hidden" name="logs_mode" value="add">
+<label class="pick btn ghost">Upload exports<input type="file" name="files" accept="{{ ex[1] }}" multiple hidden></label>
+<div class="upl"><div class="bar big"><i></i></div><div class="live-detail">Uploading...</div></div></form></div>
+{% if settings_files %}<ul class="filelist">{% for f in settings_files %}<li><span>{{ f.name }}</span><span class="muted">{{ f.size }} &middot; {{ f.at }}</span>
+<form method="post" action="{{ url }}/evidence/remove" data-confirm="Remove {{ f.name|e }}? The report is rebuilt without it." onsubmit="return confirm(this.dataset.confirm)"><input type="hidden" name="name" value="{{ f.name }}"><input type="hidden" name="next" value="settings"><button class="linkbtn">Remove</button></form></li>{% endfor %}</ul>{% endif %}
+{% if checks %}<ul class="checks">{% for c in checks %}<li class="{{ c.split(':')[0] }}">{{ c }}</li>{% endfor %}</ul>{% endif %}</div>
+{% endif %}
+
+{% if show_tables %}
+<div class="fillbar">
+{% if manual %}<div><b>{{ counts.total - counts.need }} of {{ counts.total }}</b> filled</div>
+{% else %}<div>{% if counts.need %}<span class="num">2</span> <b>{{ counts.need }} setting{{ 's' if counts.need != 1 }}</b> could not be read &ndash; fill {{ 'them' if counts.need != 1 else 'it' }} in{% else %}<b>Every setting was read</b> &ndash; check them under <i>All settings</i>{% endif %}
+<span class="muted"> &middot; {{ counts.read }} read from the screenshots</span></div>{% endif %}
+<div class="seg small" data-filter>
+<button type="button" data-show="need" class="{{ 'on' if not manual and counts.need }}">{{ 'Still to fill' if not manual else 'Blank only' }} ({{ counts.need }})</button>
+<button type="button" data-show="all" class="{{ 'on' if manual or not counts.need }}">All settings ({{ counts.total }})</button></div></div>
+
+<form method="post" action="{{ url }}/checklist" id="cl-form" data-autosave class="{{ 'show-need' if not manual and counts.need }}">
 {% for t in layout %}{% set tloop = loop.index %}{% include "_cltable.html" %}{% endfor %}
-<div class="actions step-foot"><button class="btn">Save settings and rebuild report</button><a class="btn ghost" href="{{ url }}/download/checklist">Download as Excel</a>
-<a class="btn navy" style="margin-left:auto" href="{{ url }}">Next: detections and presentation &rarr;</a></div></form>{% endblock %}
+{% if extra %}<div class="card cl-report" style="padding:0"><div class="cl-report-head"><div><h2>Other details</h2><div class="muted cl-cap">Not in a table of the report &ndash; used in the summary and gap wording</div></div></div>
+<table class="cl-rtable"><thead><tr><th>Setting</th><th>Trend Recommended</th><th>Deployed</th><th class="cl-st"></th></tr></thead><tbody>
+{% for r in extra %}{% set loop_id = 'x' ~ loop.index %}<tr class="cl-edit{{ ' cl-need' if not r.deployed }}"><td>{{ r.setting }}{% if r.context %}<div class="cl-where">{{ r.context }}</div>{% endif %}</td>
+<td class="muted cl-rec">{{ r.recommended }}</td><td class="cl-input">{% include "_clinput.html" %}</td><td class="cl-st"></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<p class="none-left" hidden>Nothing left to fill in. <a href="#" data-show-all>Show all settings</a></p>
+<noscript><button class="btn">Save</button></noscript>
+</form>
+{% endif %}
+
+<div class="step-foot"><span class="savestate" id="savestate">{% if show_tables %}Changes are saved automatically{% endif %}</span>
+{% if show_tables %}<a class="btn ghost small" href="{{ url }}/download/checklist">Download as Excel</a>{% endif %}
+<a class="btn navy" href="{{ url }}">Next: detections and presentation &rarr;</a></div>
+{% endblock %}

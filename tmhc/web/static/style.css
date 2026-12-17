@@ -374,3 +374,53 @@ a.wiz-step:hover{background:var(--soft)}.wiz-line{flex:1;height:2px;background:v
 [data-theme=dark] .msg.warn{color:#f7c06b;border-color:rgba(242,165,49,.35)}
 [data-theme=dark] .msg.err{border-color:rgba(240,121,74,.35)}[data-theme=dark] .msg.ok{border-color:rgba(25,179,172,.35)}
 [data-theme=dark] .cl-rtable th{background:#0d1d33}
+
+/* ---- step 2 / step 3: one way to fill, saved as you go ------------------------------- */
+.s2-head{align-items:center}
+.s2-head .sub a{font-weight:600}
+.seg{display:inline-flex;background:var(--soft-2);border:1px solid var(--line-2);border-radius:10px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--mute);font:inherit;font-weight:600;padding:8px 16px;border-radius:7px;cursor:pointer}
+.seg button:hover{color:var(--head)}
+.seg button.on{background:var(--card);color:var(--teal-d);box-shadow:0 1px 3px rgba(14,42,71,.14);cursor:default}
+.seg.small button{padding:5px 12px;font-size:13px}
+.num{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--teal);color:#fff;font-weight:700;font-size:13px;flex:none}
+.upl-card .upl-row{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.upl-what{display:flex;gap:12px;align-items:flex-start;flex:1;min-width:280px}
+.upl-what h2{margin:0 0 2px}.upl-what p{margin:0}
+.upl-form{display:flex;flex-direction:column;align-items:flex-end;gap:6px;min-width:240px}
+.upl-form .upl{width:100%;margin-top:4px}
+label.pick{cursor:pointer;margin:0}
+.filelist{list-style:none;margin:12px 0 0;padding:0;border-top:1px solid var(--line)}
+.filelist li{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.filelist li span:first-child{flex:1;font-weight:600;color:var(--head);overflow-wrap:anywhere}
+.filelist form{margin:0}
+.linkbtn{border:0;background:none;color:var(--bad);font:inherit;font-size:13px;cursor:pointer;padding:0}
+.linkbtn:hover{text-decoration:underline}
+.empty-state{display:flex;gap:12px;align-items:flex-start;border:2px dashed var(--line-2);border-radius:var(--r);padding:18px 20px;margin-bottom:16px;color:var(--ink)}
+.empty-state .num{background:var(--line-2);color:var(--head)}
+.empty-state p{margin:4px 0 0}
+.reading{display:flex;gap:14px;align-items:center}
+.spinner{width:26px;height:26px;border-radius:50%;border:3px solid var(--line-2);border-top-color:var(--teal);animation:spin 1s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.fillbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:4px 0 14px}
+.fillbar .num{width:22px;height:22px;font-size:12px;margin-right:4px}
+/* rows still to fill: an accent, not a coloured table */
+.cl-rtable tr.cl-edit.cl-need td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
+.cl-rtable tr.cl-edit.cl-need.cl-filled td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
+.cl-blank{background:transparent}
+.badge-ocr{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:600;letter-spacing:.02em;color:var(--teal-d);background:var(--teal-l);border-radius:5px;padding:1px 6px;vertical-align:1px}
+[data-theme=dark] .badge-ocr{background:rgba(19,161,155,.16);color:#5fd3cd}
+/* "Still to fill": only blank rows, only tables that have one */
+form.show-need tr.cl-edit:not(.cl-need),form.show-need tr.cl-auto{display:none}
+form.show-need .cl-report.cl-done{display:none}
+form.show-need .cl-rtable tr.cl-sec{display:none}
+.none-left{padding:22px;text-align:center;color:var(--mute)}
+/* footer bar: the state of saving and the way on */
+.step-foot{position:sticky;bottom:0;z-index:3;display:flex;align-items:center;gap:12px;justify-content:flex-end;
+  margin-top:18px;padding:12px 0;background:var(--bg);border-top:1px solid var(--line)}
+.step-foot .savestate{margin-right:auto}
+.savestate{font-size:13px;color:var(--mute)}
+.savestate.busy{color:var(--amber-d)}.savestate.ok{color:var(--teal-d)}.savestate.err{color:var(--bad);font-weight:600}
+.more-fields{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.more-fields summary{cursor:pointer;font-weight:600;color:var(--head)}
+.more-fields[open] summary{margin-bottom:10px}

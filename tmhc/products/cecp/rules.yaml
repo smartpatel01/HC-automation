@@ -68,6 +68,13 @@ policy:
     ex_wrs: {types: [Risky URLs, Blocked URL List], options: [Quarantine, Delete, Tag subject, Move to Junk Email folder, Pass]}
     gm_wrs: {types: [Risky URLs, Blocked URL List], options: [Quarantine, Delete, Tag subject, Move to Spam, Label email, Pass]}
     ex_va: {types: [High Risk, Medium Risk, Low Risk, Unrated], options: [Quarantine, Delete, Tag subject, Move to Junk Email folder, Pass]}
+    # SharePoint / OneDrive / Teams / Teams chat / Google Drive (files)
+    files_ms: {modes: [TrendAI recommended action, Custom action],
+               types: [Virus, Worms / Trojans, Packed files, Other malicious code, Spyware / Grayware, Ransomware,
+                       Unscannable compressed files, Size of file attachments],
+               options: [Quarantine, Delete, Replace with text/file, Block, Pass]}
+    files_wrs: {types: [Risky URLs, Blocked URL List], options: [Quarantine, Delete, Block, Pass]}
+    files_va: {types: [High Risk, Medium Risk, Low Risk, Unrated], options: [Quarantine, Delete, Tag subject, Block, Pass]}
     gm_va: {types: [High Risk, Medium Risk, Low Risk, Unrated], options: [Quarantine, Delete, Tag subject, Move to Spam, Label email, Pass]}
   scopes:
     - {id: exo, label: Exchange Online, group: Exchange / Microsoft Service, name: "{m.exo_policy_name}", default_name: Default Exchange Policy ATP}
@@ -211,7 +218,8 @@ policy:
         - {component: Policy, recommended: Enabled, key: "{p}.policy_on", check: enabled, fail: critical, show: false, only: [odb],
            gap: "OneDrive Policy is disabled. It is recommended to enable it to monitor and control files shared through OneDrive, helping identify potential security threats and prevent unauthorized or malicious content from being shared with or accessed by users."}
         - {component: Target, recommended: Target group, key: "{p}.target", check: {contains: [All]}, choices: {spo: [All sites, Selected sites], teams: [All teams, Selected teams], "_": [All users, Selected users]},
-           gap: {selected sites: "In SharePoint Policy, the target is configured as Selected Sites. It is recommended to configure it for All Sites to ensure security policies are applied across all SharePoint sites and provide consistent protection.", "_": "The policy is currently applied to {deployed} only. Recommended to configure the policy for all users to ensure consistent protection across the organization."}}
+           gap: {selected sites: "In SharePoint Policy, the target is configured as Selected Sites. It is recommended to configure it for All Sites to ensure security policies are applied across all SharePoint sites and provide consistent protection.", "_": "The policy is currently applied to {deployed} only. Recommended to configure the policy for all users to ensure consistent protection across the organization."},
+           set_gap: "The policy is currently applied only to selected sites, users, or groups. It is recommended to apply the policy to all sites, users, and groups to ensure comprehensive security coverage and consistent threat protection across {set_services} services."}
     - heading: Malware Scanning
       only: [spo, odb, teams, tchat, gdr]
       rows:
@@ -223,8 +231,12 @@ policy:
            gap: "In Malware Scanning, IntelliTrap is disabled. It is recommended to enable IntelliTrap to improve detection of compressed executable files that may be used to bypass security controls and deliver malware."}
         - {component: Collect Suspicious file, recommended: Enable, key: "{p}.ms.collect", check: enabled,
            gap: In Malware Scanning Allow Trend Micro to collect suspicious file information to improve its detection capabilities is currently disabled. It is recommended to enable this setting to enhance malware detection accuracy and improve protection against emerging threats.}
-        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.action_state", check: {not_in: [Pass]}, choices: [Quarantine, Block, Pass], no_gap_if: "{p}.monitor_only",
+        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.action_state", display_key: "{p}.ms.action_shown", ask: false, check: {not_in: [Pass]}, no_gap_if: "{p}.monitor_only",
            gap: "In Malware scanning action is currently configured as Pass. It is recommended to configure it as Quarantine for SharePoint, OneDrive, and Microsoft Teams files, and Block for Microsoft Teams chat messages to prevent malicious content from reaching users."}
+        # the action list as in the console - asked on the website in place of the Action row above
+        - {component: Action, recommended: TrendAI™ recommended action or Custom, key: "{p}.ms.actions", check: info, show: false, actions: files_ms, in_place_of: "{p}.ms.action_state"}
+        - {component: Unscannable / oversize files, recommended: Quarantine, key: "{p}.ms.unscannable_ok", check: enabled, show: false, ask: false, no_gap_if: "{p}.monitor_only",
+           gap: "In **Malware Scanning** action for **Unscannable compressed files** and **Size of the mail attachment exceeds 150 MB** are currently configured as **Pass**. It is recommended to configure it as **Quarantine** to prevent any threat from reaching users."}
     - heading: File Blocking
       only: [spo, odb, teams, tchat, gdr]
       rows:
@@ -243,7 +255,8 @@ policy:
         - {component: Dynamic URL scanning, recommended: Enable, key: "{p}.wrs.dynamic", check: enabled, only: [tchat],
            gap: "In web reputation Dynamic URL Scanning is disabled. It is recommended to enable it to scan suspicious URLs in real time and detect malicious websites that may not yet be identified, helping protect users from zero-day phishing attacks."}
         - {component: Exception, recommended: Review, key: "{p}.wrs.exception", check: info}
-        - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: "{p}.wrs.action_state", check: {not_in: [Pass]}, choices: [Quarantine, Block, Pass]}
+        - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: "{p}.wrs.action_state", display_key: "{p}.wrs.action_shown", ask: false, check: {not_in: [Pass]}}
+        - {component: Action, recommended: "Risky URLs: Quarantine\nBlocked URL List : Quarantine", key: "{p}.wrs.actions", check: info, show: false, actions: files_wrs, in_place_of: "{p}.wrs.action_state"}
     - heading: Virtual Analyzer
       only: [spo, odb, teams, tchat, gdr]
       rows:
@@ -251,7 +264,10 @@ policy:
            gap: "Virtual Analyzer is disabled, recommended to enable it to analyze suspicious files in a sandbox."}
         - {component: Monitor Mode, recommended: Disable, key: "{p}.va.monitor", check: disabled,
            gap: "Virtual Analyzer is enabled in Monitor Mode, and we recommend disabling it since in Monitor mode Suspicious objects will only be recorded in logs, messages and files will be delivered to end users, and no actions configured will apply."}
-        - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: "{p}.va.action_state", check: {not_in: [Pass]}, choices: [Quarantine, Block, Pass]}
+        - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: "{p}.va.action_state", display_key: "{p}.va.action_shown", ask: false, check: {not_in: [Pass]}}
+        - {component: Action, recommended: "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Tag Subject\nUnrated: Tag Subject", key: "{p}.va.actions", check: info, show: false, actions: files_va, in_place_of: "{p}.va.action_state"}
+        - {component: Low Risk / Unrated action, recommended: Tag Subject, key: '{p}.va.pass_ok', check: enabled, show: false, ask: false, no_gap_if: "{p}.monitor_only",
+           gap: "Virtual Analyzer action for {deployed} is set to Pass. Recommended to configure it as Tag Subject so users are aware of potential risks in files."}
 
     # ===================== Gmail / Gmail inline (gm, gmi, gmo) =====================
     - heading: General

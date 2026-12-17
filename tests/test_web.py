@@ -133,7 +133,7 @@ def test_new_report_starts_with_the_report_type(site):
     assert "Which report do you want to make?" in pick and 'name="client_name"' not in pick
     form = client.get("/new?product=CEGP").text
     assert "New CEGP report" in form and "Change report type" in form
-    assert "Settings in the CEGP report" in form and "Inbound Protection: Domain-based Authentication" in form
+    assert "Save and continue" in form and 'name="client_name"' in form
     assert client.get("/new?client=Acme").text.count("client=Acme") >= 4
 
 
@@ -283,11 +283,14 @@ def test_cecp_service_buttons_on_new_report_and_checklist(site):
     keys = set(cl.read_values(folder / "checklist.xlsx"))
     assert "gm.asp" in keys and "gm.name" in keys and not any(k.startswith(("spo.", "gdr.")) for k in keys)
     page = client.get(url + "/checklist").text
-    assert "Services the client has" in page
-    for sid in ("exo", "exin", "exout", "spo", "odb", "teams", "tchat", "gm", "gmi", "gmo", "gdr"):
-        assert f'class="card cl-report svc-table-card" style="padding:0" data-svc="{sid}"' in page   # every table
-    assert 'name="scope_gm" value="1" data-svc-id="gm" checked' in page
-    assert 'name="scope_gdr" value="1" data-svc-id="gdr" >' in page or 'data-svc-id="gdr" >' in page
+    # screenshots mode, nothing uploaded yet: only the upload, no tables to fill
+    assert "Choose screenshots file" in page and "cl-report" not in page
+    client.post(url + "/fill-mode", data={"mode": "manual"})
+    page = client.get(url + "/checklist").text
+    import re
+    cards = re.findall(r'class="card cl-report svc-table-card" style="padding:0" data-svc="(\w+)"', page)
+    assert cards == ["exo", "gm"] and "Choose screenshots file" not in page   # the client's services only
+    assert "Exchange Online, Gmail" in page and "?step=1" in page             # changed in step 1
     # switch Google Drive on (and Gmail off) while filling in: profile, checklist rows and a rebuild
     form = {"_svc_form": "1", "scope_exo": "1", "scope_gdr": "1", "v::gm.asp": "Enabled",
             "v::gdr.fb": "Disabled", "v::gdr.name": "Drive Policy"}
@@ -314,7 +317,7 @@ def test_fill_in_page_widgets_and_recommendations(site):
     client, cfg_path, inbox = site
     _login(client)
     data = {"client_name": "Widget Co", "product": "Cloud Email and Collaboration Protection", "_svc_form": "1",
-            "scope_exo": "1"}
+            "scope_exo": "1", "fill_mode": "manual"}
     r = client.post("/new", data=data, files={"logs_zip": ("logs.zip", _logs_zip())}, follow_redirects=False)
     url = r.headers["location"]
     folder = next((inbox / "Widget Co").glob("CECP Q* *"))
@@ -357,7 +360,8 @@ def test_fill_mode_ocr_or_manual(site):
     r = client.post("/new", data=data, files={"logs_zip": ("logs.zip", _logs_zip())}, follow_redirects=False)
     url = r.headers["location"]
     page = client.get(url + "/checklist").text
-    assert "Filling in manually" in page and "svc-card-pick" not in page
+    assert '<button name="mode" value="manual" class="on"' in page and "svc-card-pick" not in page
+    assert "Choose screenshots file" not in page and 'data-autosave' in page
     cards = re.findall(r'class="card cl-report svc-table-card" style="padding:0" data-svc="(\w+)"', page)
     assert cards == ["exo", "teams"]                                     # only the client's services
     assert 'data-svc="spo"' not in page and "Not captured in the last report" not in page   # each row once
@@ -387,7 +391,8 @@ def test_three_steps_details_settings_detections(site, tmp_path):
     assert watch.find_evidence(folder)["logs"] == ["events.zip", "."]
     report = client.get(url).text
     assert "Step 3 &middot; Detections and presentation" in report and "Intrusion Prevention" in report
-    assert "Step 1 &middot; Client and report details" in report
+    details = client.get(url + "?step=1").text                                    # step 1 on its own page
+    assert "Client and report details" in details and 'action="' + url + '/details"' in details
 
 
 def test_saved_settings_build_without_uploads(tmp_path):
@@ -473,3 +478,38 @@ def test_upload_with_an_empty_file_box_and_the_same_report_again(site):
     assert "already has a SWP" in page and "Open the existing report" in page and 'name="another"' in page
     r2 = client.post("/new", data={**details, "another": "1"}, follow_redirects=False)
     assert r2.status_code == 303 and len(list((inbox / "Again Co").iterdir())) == 2
+
+
+def test_settings_autosave_and_mode_switch(site):
+    """Step 2 saves each change without a Save button (JSON answer), and the page shows
+    either the screenshots way or the manual way - never both."""
+    client, cfg_path, inbox = site
+    _login(client)
+    r = client.post("/new", data={"client_name": "Auto Co", "product": "Cloud Email and Collaboration Protection",
+                                  "_svc_form": "1", "scope_exo": "1"}, follow_redirects=False)
+    url = r.headers["location"][:-len("/checklist")]
+    folder = next((inbox / "Auto Co").glob("CECP *"))
+    page = client.get(url + "/checklist").text
+    assert "Choose screenshots file" in page and "data-autosave" not in page        # OCR: upload first
+    # screenshots uploaded but not read yet: a waiting card that reloads itself, still no tables
+    client.post(url + "/evidence", data={"next": "settings", "logs_mode": "add"},
+                files={"files": ("shots.docx", b"PK\x03\x04")})
+    page = client.get(url + "/checklist").text
+    assert "Reading the screenshots" in page and "data-reload-when-done" in page and "data-autosave" not in page
+    # switch to manual: every table, no screenshots box; the profile stops reading screenshots
+    r = client.post(url + "/fill-mode", data={"mode": "manual"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("/checklist")
+    prof = yaml.safe_load((folder / "profile.yaml").read_text())
+    assert prof["options"]["fill"] == "manual" and prof["options"]["reader"] == "none"
+    page = client.get(url + "/checklist").text
+    assert "data-autosave" in page and "Choose screenshots file" not in page and "Reading the screenshots" not in page
+    # autosave: JSON back, value stored, report queued
+    r = client.post(url + "/checklist", data={"v::exo.asp": "Enabled"}, headers={"X-Autosave": "1"})
+    assert r.status_code == 200 and r.json()["saved"] == 1
+    from tmhc import checklist as cl
+    assert cl.read_values(folder / "checklist.xlsx")["exo.asp"]["deployed"] == "Enabled"
+    assert client.post(url + "/checklist", data={"v::exo.asp": "Enabled"}, headers={"X-Autosave": "1"}).json()["saved"] == 0
+    # and back to screenshots
+    client.post(url + "/fill-mode", data={"mode": "ocr"})
+    prof = yaml.safe_load((folder / "profile.yaml").read_text())
+    assert prof["options"]["fill"] == "ocr" and prof["options"]["reader"] == "ocr"

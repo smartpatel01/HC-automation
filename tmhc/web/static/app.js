@@ -315,3 +315,97 @@
   boxes.forEach(function (b) { b.addEventListener("change", apply); });
   apply();
 })();
+
+/* Step 2 (settings) and step 3: no Save buttons.
+   - every change in the settings form is saved a moment later (autosave)
+   - "Still to fill" / "All settings" filter
+   - choosing a file uploads it straight away
+   - while the screenshots are read, the page reloads itself when the reading is done */
+(function () {
+  "use strict";
+  var form = document.querySelector("form[data-autosave]");
+  var state = document.getElementById("savestate");
+  function say(text, cls) {
+    if (!state) return;
+    state.textContent = text;
+    state.className = "savestate" + (cls ? " " + cls : "");
+  }
+
+  if (form) {
+    var timer = null, busy = false, again = false;
+    function save() {
+      if (busy) { again = true; return; }
+      busy = true; again = false;
+      say("Saving\u2026", "busy");
+      fetch(form.action, {method: "POST", body: new FormData(form), credentials: "same-origin",
+                          headers: {"X-Autosave": "1"}})
+        .then(function (r) {
+          if (!r.ok) throw new Error(r.status === 401 ? "signed out - sign in again" : "error " + r.status);
+          return r.json();
+        })
+        .then(function (j) {
+          say(j.saved || j.services_changed ? "Saved " + j.at + " \u00b7 the report is rebuilding" : "Saved " + j.at, "ok");
+          if (j.services_changed) location.reload();
+        })
+        .catch(function (e) { say("Not saved (" + e.message + ") - change the value again to retry", "err"); })
+        .then(function () { busy = false; if (again) save(); });
+    }
+    function later(e) {
+      var row = e.target.closest("tr, .cl-polname");
+      if (row) row.classList.toggle("cl-filled", !!(e.target.value || "").trim());
+      clearTimeout(timer);
+      timer = setTimeout(save, e.type === "input" ? 1200 : 300);
+      say("Unsaved changes\u2026", "busy");
+    }
+    form.addEventListener("change", later);
+    form.addEventListener("input", function (e) { if (e.target.matches("input[type=text], input[type=number]")) later(e); });
+    form.addEventListener("submit", function (e) { e.preventDefault(); clearTimeout(timer); save(); });
+    window.addEventListener("beforeunload", function (e) {
+      if (busy || timer && state && state.classList.contains("busy")) { e.preventDefault(); e.returnValue = ""; }
+    });
+
+    // filter: only what is still blank, or everything
+    var seg = document.querySelector("[data-filter]");
+    var none = form.querySelector(".none-left");
+    function show(which) {
+      form.classList.toggle("show-need", which === "need");
+      if (seg) seg.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.show === which); });
+      var cards = form.querySelectorAll(".cl-report"), left = 0;
+      cards.forEach(function (c) {
+        var n = c.querySelectorAll(".cl-need:not(.cl-filled)").length;
+        left += n;
+        c.classList.toggle("cl-done", n === 0);
+      });
+      if (none) none.hidden = which !== "need" || left > 0;
+    }
+    if (seg) seg.addEventListener("click", function (e) { var b = e.target.closest("button[data-show]"); if (b) show(b.dataset.show); });
+    var all = form.querySelector("[data-show-all]");
+    if (all) all.addEventListener("click", function (e) { e.preventDefault(); show("all"); });
+    show(form.classList.contains("show-need") ? "need" : "all");
+  }
+
+  // a file chosen is uploaded at once (the form's progress bar shows it)
+  document.querySelectorAll("form[data-autosubmit] input[type=file]").forEach(function (inp) {
+    inp.addEventListener("change", function () {
+      if (!inp.files || !inp.files.length) return;
+      var f = inp.form;
+      if (f.requestSubmit) f.requestSubmit(); else f.submit();
+    });
+  });
+
+  // reading the screenshots: reload when the build has finished
+  var wait = document.querySelector("[data-reload-when-done]");
+  if (wait) {
+    (function tick() {
+      fetch(wait.dataset.reloadWhenDone, {credentials: "same-origin", cache: "no-store"})
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          var d = wait.querySelector("[data-detail]");
+          if (d && j.detail) d.textContent = j.detail;
+          if (j.status === "done" || j.status === "error") location.reload();
+          else setTimeout(tick, 3000);
+        })
+        .catch(function () { setTimeout(tick, 6000); });
+    })();
+  }
+})();

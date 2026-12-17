@@ -733,6 +733,11 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         saved = saved_recommendations(c["inbox"], product_short(prof))
         missing = [m for m in (json.loads((folder / ".missing_recs.json").read_text(encoding="utf-8"))
                                if (folder / ".missing_recs.json").exists() else []) if m.get("key") not in saved]
+        if request.query_params.get("step") == "1":
+            return render(request, "details.html", client=client, url=_job_url(folder), prof=prof, step=1,
+                          steps=_step_state(folder, prof), products=PRODUCTS, build_fields=BUILD_FIELDS,
+                          short=product_short(prof), info=PRODUCT_INFO, quarter=quarter_of(prof),
+                          saved=request.query_params.get("saved"), active="clients")
         return render(request, "client.html", client=client, job=job, url=_job_url(folder), prof=prof, st=st,
                       missing_recs=missing, logo=client_logo(folder), steps=_step_state(folder, prof),
                       zip_needed=_zip_needed(folder),
@@ -803,8 +808,14 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
             raise HTTPException(400, err)
         prof = _profile_from_form(form, c, find_evidence(folder), old)
         _write_profile(folder, prof)
-        _go(folder)
-        return RedirectResponse(_job_url(folder), status_code=303)
+        if find_evidence(folder) or (folder / ".not_captured.json").exists():
+            _go(folder)
+        if old.get("options", {}).get("scopes") != prof["options"].get("scopes"):
+            try:                                     # rows of newly picked services, answers kept
+                make_checklist(folder / "profile.yaml", sync=True, quiet=True)
+            except (SystemExit, Exception):
+                pass
+        return RedirectResponse(f"{_job_url(folder)}/checklist", status_code=303)
 
     @app.post("/r/{client}/{job}/evidence")
     async def replace_evidence(request: Request, client: str, job: str):
@@ -1017,6 +1028,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                     "deployed": current, "notes": notes, "where": where, "prefilled": prefilled, "type": typ,
                     "choices": choices, "suggest": suggest, "svc": svc, "context": context,
                     "actions": _action_widget(spec.get("actions"), deployed) if typ == "actions" else None,
+                    "in_place_of": spec.get("in_place_of"),
                     "licences": _licence_widget(deployed) if key == "license.expiry" else None}
 
         ws = load_workbook(path)[cl.SHEET]
@@ -1049,14 +1061,38 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     def _step_state(folder: Path, prof: dict) -> dict:
         """Which of the three steps of a report are done: 1 details (the report exists),
         2 settings (built, nothing "Not captured"), 3 detections (logs uploaded, deck built)."""
-        rows = _checklist_rows(folder)
+        rows = _visible_rows(folder, prof, _checklist_rows(folder))
         filled = sum(1 for r in rows if r["deployed"])
         built = (folder / ".not_captured.json").exists()
         ev = find_evidence(folder)
         logs = [n for n in log_entries(ev.get("logs")) if n != "."]
+        manual = _is_manual(prof)
+        if not rows:
+            fill = ""
+        elif manual:
+            fill = f"{filled} of {len(rows)} filled"
+        elif not ev.get("screenshots_docx"):
+            fill = "screenshots not uploaded"
+        elif not built:
+            fill = "reading screenshots"
+        else:
+            fill = f"{len(rows) - filled} need input" if filled < len(rows) else "all filled"
         return {1: True, 2: built and _pending_count(folder) == 0,
-                3: bool(logs) and _outputs(folder).get("presentation") is not None,
-                "fill": f"{filled} of {len(rows)} filled" if rows else ""}
+                3: bool(logs) and _outputs(folder).get("presentation") is not None, "fill": fill}
+
+    def _is_manual(prof: dict) -> bool:
+        return str((prof.get("options") or {}).get("fill", "")).lower() == "manual"
+
+    def _chosen(prof: dict) -> list[str]:
+        rules_name = (prof.get("options") or {}).get("rules", "apexone_sep")
+        if not service_choices(rules_name):
+            return []
+        return chosen_services({"options": prof.get("options")}, rules_name)
+
+    def _visible_rows(folder: Path, prof: dict, rows: list[dict]) -> list[dict]:
+        """The rows of this report: general ones and those of the client's services."""
+        chosen = _chosen(prof)
+        return [r for r in rows if not r["svc"] or r["svc"] in chosen]
 
     def _report_layout(folder: Path, prof: dict, rows: list[dict], services: list[str]):
         """The settings page as the report: the template's tables in order, each row either
@@ -1065,6 +1101,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         opts_ = prof.get("options") or {}
         ids = [x["id"] for x in service_choices(opts_.get("rules", "apexone_sep"))]
         by_key = {r["key"]: r for r in rows}
+        in_place = {r["in_place_of"]: r for r in rows if r.get("in_place_of")}   # asked in place of that row
         try:
             values = json.loads((folder / ".values.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -1086,9 +1123,9 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                 if r["kind"] == "head":
                     items.append(r)
                     continue
-                edit = by_key.get(r["key"])
+                edit = by_key.get(r["key"]) or in_place.get(r["key"])
                 if edit:
-                    placed.add(r["key"])
+                    placed.add(edit["key"])
                 val = values.get(r["key"]) or ["", ""]
                 items.append({**r, "edit": edit, "value": val[0], "status": val[1],
                               "recommended": (edit or {}).get("recommended") or r["recommended"]})
@@ -1100,40 +1137,42 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
 
     @app.get("/r/{client}/{job}/checklist", response_class=HTMLResponse)
     def checklist_page(request: Request, client: str, job: str):
+        """Step 2. Two ways, never mixed on one page:
+        - from screenshots (OCR): upload the screenshots; once read, the page lists what
+          OCR could not read (the rest is there under "All settings" to check)
+        - manually: the report's tables, every row to fill in, no screenshots.
+        Every change is saved as it is made (autosave) and the report rebuilds by itself."""
         folder = _job_dir(cfg(), client, job)
+        prof = _read_profile(folder)
         rows = _checklist_rows(folder)
         missing = set(_not_captured(folder))
-        # rows still "Not captured" in the last build come first
-        first = [r for r in rows if r["key"] in missing and not r["deployed"]]
-        rest = [r for r in rows if r not in first]
-        blanks = sum(1 for r in rows if not r["deployed"])
-        prof = _read_profile(folder)
         choices_ = service_choices((prof.get("options") or {}).get("rules", "apexone_sep"))
-        chosen = chosen_services({"options": prof.get("options")}, (prof.get("options") or {}).get("rules", "cecp")) \
-            if choices_ else []
-        manual = str((prof.get("options") or {}).get("fill", "")).lower() == "manual"
-        if manual:                                     # every row once: General + the client's service tables
-            first, rest = [], rows
-        cards = [{"id": c["id"], "label": c["label"], "group": c["group"], "title": c["name"],
-                  "rows": [r for r in rest if r["svc"] == c["id"]]} for c in choices_
-                 if not manual or c["id"] in chosen]           # manual filling: only the client's services
-        if choices_:
-            rest = [r for r in rest if not r["svc"]]
+        chosen = _chosen(prof)
+        manual = _is_manual(prof)
         short = product_short(prof)
-        layout, extra = _report_layout(folder, prof, rows, chosen if manual else [c["id"] for c in choices_])
-        settings_files = [{"name": p.name, "at": _fmt_time(p.stat().st_mtime),
+        layout, extra = _report_layout(folder, prof, rows, chosen)
+        visible = _visible_rows(folder, prof, rows)
+        ev = find_evidence(folder)
+        st = client_status(folder)
+        built = (folder / ".not_captured.json").exists()
+        counts = {"total": len(visible), "need": sum(1 for r in visible if not r["deployed"]),
+                  "read": sum(1 for r in visible if r["deployed"] and str(r["deployed"]) == str(r["prefilled"]))}
+        settings_files = [{"name": p.name, "at": _fmt_time(p.stat().st_mtime), "docx": p.suffix.lower() == ".docx",
                            "size": f"{p.stat().st_size / 1048576:.1f} MB"} for p in sorted(folder.iterdir())
                           if p.is_file() and p.suffix.lower() in SETTINGS_EXT and not p.name.startswith(("~$", "."))
-                          and p.name != "checklist.xlsx"]
+                          and p.name != "checklist.xlsx" and not (manual and p.suffix.lower() == ".docx")]
         checks = (json.loads((folder / ".upload_check.json").read_text()) if (folder / ".upload_check.json").exists()
                   else [])
-        return render(request, "checklist.html", url=_job_url(folder), first=first, rest=rest, blanks=blanks,
-                      step=2, steps=_step_state(folder, prof), info=PRODUCT_INFO, settings_files=settings_files,
-                      layout=layout, extra=extra, missing=missing, zip_needed=_zip_needed(folder),
-                      checks=checks,
-                      services=choices_, chosen=chosen, cards=cards, manual=manual,
-                      built=(folder / ".not_captured.json").exists(), st=client_status(folder),
-                      still=sum(1 for r in rows if r["key"] in missing and not r["deployed"]),
+        shots = ev.get("screenshots_docx")
+        # OCR mode: nothing to fill until the screenshots have been read once
+        # (a rebuild after a saved answer is not "reading": the page must not reload while typing)
+        reread = bool(shots and built and (folder / shots).stat().st_mtime > (folder / ".not_captured.json").stat().st_mtime)
+        reading = not manual and shots and (not built or reread)
+        return render(request, "checklist.html", url=_job_url(folder), step=2, steps=_step_state(folder, prof),
+                      info=PRODUCT_INFO, settings_files=settings_files, layout=layout, extra=extra,
+                      missing=missing, zip_needed=_zip_needed(folder), checks=checks, services=choices_,
+                      chosen=chosen, manual=manual, built=built, st=st, counts=counts, shots=shots,
+                      reading=reading, show_tables=manual or (shots and built),
                       prof=prof, quarter=quarter_of(prof), short=short, active="clients")
 
     @app.post("/r/{client}/{job}/checklist")
@@ -1179,8 +1218,30 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
             tmp.replace(path)
         if changed or services_changed:
             _go(folder)
-        return RedirectResponse(f"{_job_url(folder)}?saved={changed}{'&services=1' if services_changed else ''}",
-                                status_code=303)
+        if request.headers.get("x-autosave"):             # saved as you type: the page stays as it is
+            return JSONResponse({"saved": changed, "services_changed": services_changed,
+                                 "at": dt.datetime.now().strftime("%H:%M:%S")})
+        return RedirectResponse(f"{_job_url(folder)}/checklist?saved={changed}"
+                                f"{'&services=1' if services_changed else ''}", status_code=303)
+
+    @app.post("/r/{client}/{job}/fill-mode")
+    async def set_fill_mode(request: Request, client: str, job: str):
+        """Switch step 2 between reading the screenshots and filling in by hand."""
+        c = cfg()
+        folder = _job_dir(c, client, job)
+        form = await request.form()
+        prof = _read_profile(folder)
+        mode = "manual" if str(form.get("mode", "")).lower() == "manual" else "ocr"
+        opts = prof.setdefault("options", {})
+        if opts.get("fill") != mode:
+            opts["fill"] = mode
+            opts["reader"] = "none" if mode == "manual" else ((c.get("options") or {}).get("reader") or "ocr")
+            if opts["reader"] == "none" and mode == "ocr":
+                opts["reader"] = "ocr"
+            _write_profile(folder, prof)
+            if find_evidence(folder):
+                _go(folder)
+        return RedirectResponse(f"{_job_url(folder)}/checklist", status_code=303)
 
     # ---------------- CECP service tables -----------------------------------
     @app.get("/cecp/services", response_class=HTMLResponse)

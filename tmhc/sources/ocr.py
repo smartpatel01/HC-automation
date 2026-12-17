@@ -1362,10 +1362,17 @@ def _same_name(a: str, b: str, truncated: bool = False) -> bool:
     return truncated and min(len(a), len(b)) >= 12 and (a.startswith(b) or b.startswith(a))
 
 
+def _builtin(name: str) -> bool:
+    """The console's default policy or a monitor-only one."""
+    return bool(re.search(r"\bmonitor\s*only\b|^\s*default\b", name or "", re.I))
+
+
 def choose_policies(per_page: list[list[dict]]) -> dict[str, tuple[str, str]]:
     """Per service with screenshots of more than one policy: (the policy to report, why).
     The enabled policy with the highest priority (lowest number) in the policy list;
-    without a readable list, the policy with the most screenshots."""
+    without a readable list, the policy with the most screenshots. Either way the client's
+    own policies come before the built-in "Default ... (Monitor Only)" ones, as the
+    analysts report them."""
     seen: dict[str, dict[str, int]] = {}
     lists: list[dict] = []
     for results in per_page:
@@ -1383,13 +1390,13 @@ def choose_policies(per_page: list[list[dict]]) -> dict[str, tuple[str, str]]:
         names = list(counts)
         rows = [(row, n) for row in lists for n in names if _same_name(row.get("name", ""), n, truncated=True)]
         live = sorted((rw for rw in rows if rw[0].get("enabled") is not False),
-                      key=lambda rw: (rw[0].get("enabled") is not True, rw[0].get("priority", 99)))
+                      key=lambda rw: (rw[0].get("enabled") is not True, _builtin(rw[1]), rw[0].get("priority", 99)))
         if live:
             row, name = live[0]
             chosen[scope] = (name, f"enabled policy with the highest priority ({row.get('priority')}) "
                                    f"of {len(names)} captured")
         else:
-            name = max(names, key=lambda n: (counts[n], -names.index(n)))
+            name = max(names, key=lambda n: (not _builtin(n), counts[n], -names.index(n)))
             chosen[scope] = (name, f"no policy list read - the policy with the most screenshots of {len(names)}")
     return chosen
 

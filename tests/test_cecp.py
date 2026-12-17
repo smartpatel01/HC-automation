@@ -248,7 +248,7 @@ def test_cecp_tab_and_upload(site, tmp_path):
     client, _, inbox = site
     assert webapp.product_short("Cloud App Security") == "CECP"
     page = client.get("/new?product=CECP").text
-    assert "Cloud Email and Collaboration Protection" in page and "result.csv" in page
+    assert "Cloud Email and Collaboration Protection" in page
     zp = _logs_zip(tmp_path / "l.zip")
     r = client.post("/new", data={"client_name": "Acme Mail", "product": "Cloud Email and Collaboration Protection"},
                     files={"logs_zip": ("logs.zip", zp.read_bytes())}, follow_redirects=False)
@@ -345,7 +345,8 @@ def test_template_has_a_table_per_service():
             for r in g["rows"]:
                 if r.get("show", True) and not (r.get("only") and sc["id"] not in r["only"]):
                     shown.add(r["key"].replace("{p}", sc["id"]))
-    assert tokens == shown and all(k in cat for k in shown)
+    asked_for = {v["in_place_of"] for v in cat.values() if v.get("in_place_of")}   # e.g. the action lists
+    assert tokens == shown and all(k in cat or k in asked_for for k in shown)
 
 
 def test_report_has_only_the_selected_service_tables(tmp_path):
@@ -736,7 +737,7 @@ def test_learned_from_the_analysts_final_report(tmp_path):
     heads = [p.text for p in d.paragraphs if p.style.name.startswith("TM H")]
     assert "Malicious URLs Detections" in heads and "Spam/Graymail Detections" in heads
     assert not any(h.startswith(("Unusual signal", "Suspicious objects")) for h in heads)
-    sent = next(p for p in d.paragraphs if p.text.startswith("There was a total of 3 detections of Malicious URLs"))
+    sent = next(p for p in d.paragraphs if p.text.startswith("There were 3 detections of Malicious URLs"))
     assert [r.text for r in sent.runs if r.bold] == ["3", "Malicious URLs"]
     assert any(p.text == "All the detections have been Quarantined; no further action is required." for p in d.paragraphs)
     gap = find_table_with_text(d, "Gap Description and Remediation")
@@ -792,3 +793,34 @@ def test_website_logo_upload(site, tmp_path):
     assert bad.status_code == 400
     client.post(f"{url}/logo", data={"remove": "1"})
     assert not (inbox / "Acme Mail" / "logo.png").exists()
+
+
+def test_file_services_share_gaps_and_report_their_actions(tmp_path):
+    """SharePoint, OneDrive and Teams with the same findings: one block in the gap table
+    with the combined target sentence; the console's action lists are shown and their
+    Pass actions (unscannable files, Low Risk / Unrated) become gaps."""
+    F = lambda v, d: {"value": v, "display": d}                       # noqa: E731
+    ms = ("Custom action:\nVirus: Quarantine\nWorms / Trojans: Quarantine\nPacked files: Quarantine\n"
+          "Other malicious code: Quarantine\nSpyware / Grayware: Quarantine\nRansomware: Quarantine\n"
+          "Unscannable compressed files: Pass\nSize of file attachments: Pass")
+    va = "High Risk: Quarantine\nMedium Risk: Quarantine\nLow Risk: Pass\nUnrated: Pass"
+    facts = {"cecp.svc.exo": F(True, "Configured")}
+    for p, target in (("spo", "Selected sites"), ("odb", "Selected users"), ("teams", "Selected teams")):
+        facts.update({f"{p}.name": f"Acme {p} Policy", f"{p}.description": F(False, "Enforced"),
+                      f"{p}.target": F(target, target), f"{p}.ms.actions": F(ms, ms),
+                      f"{p}.va": F(True, "Enabled"), f"{p}.va.actions": F(va, va)})
+    prof = {"client_name": "Acme Files", "product": "Cloud Email and Collaboration Protection",
+            "quarter": "Q4 2026", "check_date": "2026-12-10", "report_date": "2026-12-16",
+            "options": {"rules": "cecp", "reader": "none", "scopes": ["spo", "odb", "teams"], "fill": "manual"},
+            "manual_facts": facts}
+    (tmp_path / "profile.yaml").write_text(yaml.safe_dump(prof))
+    hc = build(tmp_path / "profile.yaml")
+    assert hc.get("spo.ms.action_shown").display.startswith("Custom action:")
+    texts = [g.text for g in hc.gaps_policy]
+    heads = [g.text for g in hc.gaps_policy if g.heading]
+    assert len(heads) == 1 and heads[0].startswith("In Acme spo Policy, Acme odb Policy and Acme teams Policy")
+    assert any(t.startswith("The policy is currently applied only to selected sites, users, or groups") and
+               "SharePoint, OneDrive and Microsoft Teams services" in t for t in texts)
+    assert any("Unscannable compressed files" in t for t in texts)
+    assert any(t.startswith("Virtual Analyzer action for Low Risk & Unrated is set to Pass") and t.endswith("in files.")
+               for t in texts)

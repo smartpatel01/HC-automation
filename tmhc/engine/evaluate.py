@@ -288,6 +288,8 @@ class _Builder:
             gap = Gap(text=text, severity=status if status != Status.INFO else Status.INFO,
                       key=key, scope=scope, rank=int(rule.get("gap_rank", 50)),
                       group=(extra or {}).get("scope", ""))
+            if rule.get("set_gap"):                  # wording when several policies of a gap set share it
+                gap.set_text = rule["set_gap"]
             if (extra or {}).get("collect") is not None:
                 extra["collect"].append((rule.get("_rid"), gap))
             else:
@@ -437,6 +439,12 @@ def _evaluate_scoped(hc: HealthCheck, b: "_Builder", pol: dict) -> None:
     hc.gaps_policy.extend(out)
 
 
+# short service names for a shared gap sentence ("across SharePoint, OneDrive and Microsoft Teams services")
+SERVICE_WORDS = {"spo": "SharePoint", "odb": "OneDrive", "teams": "Microsoft Teams", "tchat": "Teams Chat",
+                 "gdr": "Google Drive", "exin": "Exchange inline inbound", "exout": "Exchange inline outbound",
+                 "gm": "Gmail", "gmi": "Gmail inline inbound", "gmo": "Gmail inline outbound"}
+
+
 def _join_names(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
@@ -462,6 +470,9 @@ def _gap_sets(pol: dict, by_rule: dict, names: dict, hc: HealthCheck) -> list[Ga
                            scope="policy", group="+".join(ids), heading=True))
             for g in shared:
                 g.group = "+".join(ids)
+                if len(ids) > 1 and getattr(g, "set_text", None):
+                    g.text = _fmt(g.set_text.replace("{set_services}", _join_names(
+                        [SERVICE_WORDS.get(s, names[s]) for s in ids])), hc)
                 out.append(g)
         if len(ids) > 1:
             for sid in ids:

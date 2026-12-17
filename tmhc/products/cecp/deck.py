@@ -115,7 +115,8 @@ def build_deck(deck: Deck, hc: HealthCheck, logs: Optional[Path], product: str) 
         lines.append(f"We collected logs from {m['period_from']} to {m['period_to']}.")
     if m.get("total_scans"):
         lines.append(f"The total number of Items scanned (Files/Chats/Records/Emails) in the "
-                     f"**{m.get('month_abbr', '')}** Month was **{m['total_scans_text']}**.")
+                     f"**{m.get('month_name', '')}** Month is **{m['total_scans_text']}** and "
+                     f"**{m.get('threats_total_text', '0')}** threats were detected.")
     _text(s, lines or ["No detection logs were provided."])
 
     threats = m.get("threats") or {}

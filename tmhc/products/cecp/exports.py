@@ -247,6 +247,7 @@ def detection_metrics(rows: list[dict], pdf: dict | None = None, capped: set | f
         if k in pdf:
             m[k] = pdf[k]
     m["total_scans_text"] = f"{m['total_scans']:,}" if m.get("total_scans") else "N/A"
+    m["threats_total_text"] = f"{m['threats_total']:,}"
     m["detection_rows"] = len(rows)
 
     per: dict[str, dict] = {}
@@ -327,9 +328,8 @@ def action_lines(ttype: str, info: dict) -> list[str]:
     # some passed: "Move to Junk Email Folder and Pass" (spam) / "Quarantined and Passed"
     if low.startswith("spam"):
         others = [a.replace("Move to Junk Email folder", "Move to Junk Email Folder") for a in acts if a not in passes]
-        lead = f"All the detections have been {' and '.join(others)} and Pass."
         if any(a.lower().startswith("move to") for a in others):
-            return [lead, "Kindly check the Passed email and take necessary action accordingly."]
+            return [f"All the detections have been {' and '.join(others)} and Passed."]
         return [f"All the detections have been {' and '.join(_ACTION_WORD.get(a.lower(), a) for a in acts)}."]
     words = " and ".join(_ACTION_WORD.get(a.lower(), a) for a in acts)
     fix = FIX_URLS if low == "malicious urls" else FIX_FILES if low in ("phishing", "malicious files",
@@ -343,7 +343,7 @@ def action_sentence(ttype: str, info: dict) -> str:
 
 
 def count_sentence(ttype: str, info: dict, m: dict, short: bool = False) -> str:
-    """"There was a total of **651** detections of **Phishing** were detected from ..." (** = bold)."""
+    """"There were **651** detections of **Phishing** were detected from ..." (** = bold)."""
     n = info["count"]
     frm = m.get("period_from_short" if short else "period_from", "")
     to = m.get("period_to_short" if short else "period_to", "")
@@ -354,7 +354,7 @@ def count_sentence(ttype: str, info: dict, m: dict, short: bool = False) -> str:
                 f"from {frm} to {to}.")
     if n == 1:
         return f"There was only **1** detection of **{ttype}** detected from {frm} to {to}."
-    return f"There was a total of **{n:,}** detections of **{ttype}** {verb} from {frm} to {to}."
+    return f"There were **{n:,}** detections of **{ttype}** {verb} from {frm} to {to}."
 
 
 def load_exports(hc: HealthCheck, logs_dir: Path, prof: dict, opts: dict, say=print) -> None:

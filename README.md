@@ -96,15 +96,23 @@ done in one step is lost if something goes wrong in the next.
    client's page - the details are copied from that client's last report), pick
    the report type (SEP / SWP / CECP / CEGP), fill in client name, prepared /
    approved by, dates and how the settings are filled (screenshots or
-   manually), **Save and continue**. The page lists the settings sections of
-   that report.
-2. **Settings table and recommendations** (*Fill in settings*). Upload what
-   the table is read from first: the screenshots Word file (OCR mode) and the
-   product's settings exports (SWP: `Computers.csv` and the policy `.xml`
-   exports; SEP: the `.cmpolicy` export and the agent list). In manual mode
-   the table is shown straight away. Fill in / check the rows and **Save
-   settings** - the report rebuilds. Missing recommendations are asked for on
-   the report page.
+   manually), **Save and continue**. Attendance and location are folded away
+   under *Attendance and location*.
+2. **Settings.** One of two ways, switched at the top right of the page
+   (*Read from screenshots* / *Fill in manually*) - the page never shows both:
+   * **Read from screenshots**: choose the screenshots Word file (and the
+     product's settings exports - SWP: `Computers.csv` and the policy `.xml`
+     exports; SEP: the `.cmpolicy` export and the agent list); it uploads as
+     soon as it is picked. While it is read the page says so and refreshes by
+     itself. Then only the settings OCR could not read are listed (*Still to
+     fill*); *All settings* shows everything, values read from the screenshots
+     marked *from screenshot*, to check or correct.
+   * **Fill in manually**: no screenshots box, the report's tables straight
+     away (*Blank only* filters to what is still empty).
+
+   There is no Save button: each change is saved a moment after it is made
+   (bottom bar: *Saved 14:02 - the report is rebuilding*) and the report
+   rebuilds by itself. Missing recommendations are asked for on the report page.
 3. **Detections and presentation.** On the report page upload the logs zip
    (several zips are added together). The detections section and the
    presentation are built from it; the client logo goes here too. A bar shows
@@ -408,9 +416,9 @@ reviews only the services the client has:
 * **Report details** (new report, or *Report details* on a report's page): click the service buttons under
   *Services the client has*. A new client starts with the four Microsoft services; the next quarter of a known
   client starts with that client's last selection.
-* **Fill in settings**: the same buttons at the top. Only the selected services' tables are shown, one card per
-  service, so you fill in just those. *Save and rebuild report* stores the selection and rebuilds. Answers typed for
-  a service you switch off are kept, in case you switch it on again.
+* **Settings** (step 2): the selected services are named under the title, with a *change* link back to step 1.
+  Only their tables are shown, so you fill in just those. Answers typed for a service you switch off are kept, in
+  case you switch it on again.
 
 Only the selected services get a table in the Word report (tables of the others are removed and the table numbers
 follow on), gaps, executive-summary lines and checklist rows. Each service's policy name is asked in the checklist

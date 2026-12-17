@@ -123,7 +123,9 @@ def _cecp_subs(gaps: list[Gap], m: dict) -> list[str]:
         elif k == "ci":
             out.append("**Correlated Intelligence** is disabled.")
         elif k == "target":
-            if (g.key or "").startswith("spo."):
+            if "+" in (g.group or ""):              # SharePoint, OneDrive and Teams together
+                out.append("The policy is applied only to selected sites, users, or groups.")
+            elif (g.key or "").startswith("spo."):
                 out.append("The Targets are configured as **Selected Sites** only.")
             else:
                 out.append(f"Policy is configured for selected "

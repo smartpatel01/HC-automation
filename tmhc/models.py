@@ -106,6 +106,7 @@ class Gap:
     group: str = ""        # policy the gap applies to ("both", "win", "lin"); "" = ungrouped
     rank: int = 50         # order in the gap table (rule `gap_rank`)
     heading: bool = False  # a sub-heading row ("In Windows_Server only"), not a gap
+    set_text: str = ""     # wording when several policies of a gap set share this gap (rule `set_gap`)
 
 
 @dataclass

@@ -46,7 +46,8 @@ def fill_gaps(doc, hc) -> None:
 
 
 def report_mapping(doc, hc, mapping: dict) -> None:
-    for k in ("period_from", "period_to", "month_abbr", "total_scans_text"):     # no logs: "N/A"
+    for k in ("period_from", "period_to", "month_abbr", "month_name", "total_scans_text",
+              "threats_total_text"):                                                # no logs: "N/A"
         mapping["{{m." + k + "}}"] = "N/A"
 
 

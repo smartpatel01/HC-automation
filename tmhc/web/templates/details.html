@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block crumbs %}<a href="/clients">Clients</a><span>/</span><a href="{{ url }}">{{ prof.client_name or client }} &middot; {{ short }} {{ quarter }}</a><span>/</span>Step 1 &middot; Details{% endblock %}
+{% block body %}
+{% include "_steps.html" %}
+<div class="head"><div><h1>Client and report details</h1><p class="sub">{{ info[short].name }}</p></div></div>
+<form method="post" action="{{ url }}/details">
+<div class="card">{% set f = prof %}{% set fixed_product = true %}{% include "_details.html" %}</div>
+<div class="step-foot"><span class="savestate">The report rebuilds with the new details</span>
+<button class="btn">Save and continue &rarr;</button></div></form>
+{% endblock %}

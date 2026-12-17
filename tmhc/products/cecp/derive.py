@@ -229,14 +229,41 @@ def derive(hc: HealthCheck) -> None:
             continue
         like = desc or name
         _add(hc, f"{p}.monitor_only", monitor, "Monitor only" if monitor else "Enforced", like, "policy mode")
-        if monitor:
-            for k in ("ms.action_state", "wrs.action_state", "va.action_state"):
-                _add(hc, f"{p}.{k}", "Pass", MONITOR_PASS, like, "monitor-only policy: actions fixed to Pass")
-            if f(f"{p}.va") is not None and f(f"{p}.va").value and f(f"{p}.va.monitor") is None:
-                _add(hc, f"{p}.va.monitor", True, "Enabled", like, "monitor-only policy")
-        else:
-            for k in ("ms.action_state", "wrs.action_state", "va.action_state"):
-                _add(hc, f"{p}.{k}", "Configured", "As per policy", like, "enforced policy")
+        if monitor and f(f"{p}.va") is not None and f(f"{p}.va").value and f(f"{p}.va.monitor") is None:
+            _add(hc, f"{p}.va.monitor", True, "Enabled", like, "monitor-only policy")
+    # ---- SharePoint / OneDrive / Teams / Google Drive: the module actions ------------------------
+    # Shown as the console's action list ("Custom action: Virus: Quarantine ...") when it was
+    # read or filled in; a monitor-only policy passes everything whatever is configured.
+    for p in COLLAB:
+        mon = f(f"{p}.monitor_only")
+        monitor = mon is not None and bool(mon.value)
+        for mod, main in (("ms", ["Virus", "Worms / Trojans", "Packed files", "Other malicious code",
+                                  "Spyware / Grayware", "Ransomware"]),
+                          ("wrs", ["Risky URLs", "Blocked URL List"]),
+                          ("va", ["High Risk", "Medium Risk"])):
+            acts = f(f"{p}.{mod}.actions")
+            if monitor:
+                _add(hc, f"{p}.{mod}.action_state", "Pass", MONITOR_PASS, mon, "monitor-only policy: actions Pass")
+                _add(hc, f"{p}.{mod}.action_shown", "Pass", MONITOR_PASS, mon, "monitor-only policy", force=True)
+            elif acts is not None and str(acts.display).strip():
+                passing = set_to_pass(acts.display, main)
+                _add(hc, f"{p}.{mod}.action_state", "Pass" if passing else "Configured",
+                     ", ".join(passing) + ": Pass" if passing else "Configured", acts, f"{mod} actions")
+                _add(hc, f"{p}.{mod}.action_shown", acts.value, acts.display, acts, f"{mod} actions", force=True)
+            elif mon is not None:
+                _add(hc, f"{p}.{mod}.action_state", "Configured", "As per policy", mon, "enforced policy")
+                _add(hc, f"{p}.{mod}.action_shown", "Configured", "As per policy", mon, "enforced policy", force=True)
+            if acts is None or monitor:
+                continue
+            if mod == "ms":
+                pas = set_to_pass(acts.display, ["Unscannable compressed files", "Size of file attachments"])
+                if pas or "custom" in acts.display.lower():
+                    _add(hc, f"{p}.ms.unscannable_ok", not pas, "Pass" if pas else "Configured", acts,
+                         "unscannable / oversize actions")
+            if mod == "va":
+                risks = set_to_pass(acts.display, ["Low Risk", "Unrated"])
+                _add(hc, f"{p}.va.pass_ok", not risks, " & ".join(risks) if risks else "Configured", acts,
+                     "Virtual Analyzer actions", force=True)
 
     # ---- Exchange: modules applied to incoming messages only ---------------------------------
     partial = []

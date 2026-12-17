@@ -237,6 +237,8 @@ def field_catalogue(rules: dict) -> dict[str, dict]:
                     "setting": rule.get("component") or rule.get("group") or "",
                     "recommended": rule.get("recommended", "")
                                    if not rule.get("sub") else f"{rule['sub']}: {rule.get('recommended', '')}"}
+        if rule.get("in_place_of"):                   # asked where that (worked-out) row sits in the report
+            cat[key]["in_place_of"] = rule["in_place_of"].replace("{p}", prefix or "")
 
     pol = rules.get("policy", {})
     for section in ("server", "policy"):
