@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}Health Check Reports{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v={{ static_v() }}">
+<title>{% block title %}Health Check Reports{% endblock %}</title><link rel="stylesheet" href="/static/style.css{% if static_v is defined %}?v={{ static_v() }}{% endif %}">
 <script>/* theme before the page paints: saved choice, else the computer's setting */
 (function(){try{var t=localStorage.getItem("tmhc-theme");}catch(e){}if(!t)t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t);})();</script>
 {% block head %}{% endblock %}</head><body>
@@ -26,7 +26,7 @@
 <main>{% block body %}{% endblock %}</main>
 </div></div>
 <div class="activity" id="activity"></div>
-<script src="/static/app.js?v={{ static_v() }}"></script>
+<script src="/static/app.js{% if static_v is defined %}?v={{ static_v() }}{% endif %}"></script>
 {% else %}{% block anon %}{% endblock %}{% endif %}
 <script>function tmhcTheme(){var h=document.documentElement,t=h.getAttribute("data-theme")==="dark"?"light":"dark";h.setAttribute("data-theme",t);try{localStorage.setItem("tmhc-theme",t);}catch(e){}}</script>
 </body></html>
