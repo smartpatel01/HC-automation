@@ -385,6 +385,7 @@ def process(folder: Path, cfg: dict, progress=None) -> str:
     (folder / ".not_captured.json").write_text(json.dumps(pending, indent=1), encoding="utf-8")
     # every row's value and status as built - the website's settings page shows the ones read from exports
     values = {r.key: [r.deployed, r.status.value] for r in hc.rows_server + hc.rows_policy if r.key}
+    values["_m"] = {k: v for k, v in hc.metrics.items() if isinstance(v, (str, int, float))}
     (folder / ".values.json").write_text(json.dumps(values, indent=0, ensure_ascii=False), encoding="utf-8")
     # findings with no recommendation wording yet - the website asks for one
     (folder / ".missing_recs.json").write_text(json.dumps(hc.metrics.get("missing_recs", []), indent=1),

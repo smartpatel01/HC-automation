@@ -1120,6 +1120,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
                     "choices": choices, "suggest": suggest, "svc": svc, "context": context,
                     "actions": _action_widget(spec.get("actions"), deployed) if typ == "actions" else None,
                     "in_place_of": spec.get("in_place_of"),
+                    "always": bool(spec.get("always")),        # worked out from an export, editable
                     "licences": _licence_widget(deployed) if key == "license.expiry" else None}
 
         ws = load_workbook(path)[cl.SHEET]
@@ -1197,6 +1198,16 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
             values = json.loads((folder / ".values.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             values = {}
+        metrics = values.pop("_m", {}) if isinstance(values.get("_m"), dict) else {}
+
+        def fill_m(text: str) -> str:
+            """{{m.latest_dsa_windows}} in the template's Recommended text: the build value
+            (from step 1 or the last build), blank when not known yet."""
+            def one(mt):
+                k = mt.group(1)
+                v = prof.get(k) or metrics.get(k)
+                return "" if v in (None, "", "N/A") else str(v)
+            return re.sub(r"\{\{[^}]*\}\}", "", re.sub(r"\{\{m\.(\w+)\}\}", one, text)).strip()
         template = products.get(product_short(prof)).report_template
         placed: set[str] = set()
         out = []
@@ -1212,14 +1223,26 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
             items = []
             for r in t["rows"]:
                 if r["kind"] == "head":
-                    items.append(r)
+                    pm = re.search(r"\{\{m\.(\w+)_policy_name\}\}", r.get("raw", ""))
+                    nr = by_key.get(f"{pm.group(1)}.name") if pm else None
+                    if nr:                              # a policy section: its name is typed in the heading
+                        placed.add(nr["key"])
+                        shown = nr.get("deployed") or values.get(f"_name_{pm.group(1)}") or metrics.get(
+                            f"{pm.group(1)}_policy_name") or "<policy name>"
+                        text = re.sub(r"\{\{m\.\w+_policy_name\}\}", str(shown), r["raw"])
+                        items.append({**r, "text": re.sub(r"\{\{[^}]*\}\}", "", text).strip(), "name_row": nr,
+                                      "name_value": metrics.get(f"{pm.group(1)}_policy_name", "")})
+                    else:
+                        items.append(r)
                     continue
                 edit = by_key.get(r["key"]) or in_place.get(r["key"])
                 if edit:
                     placed.add(edit["key"])
                 val = values.get(r["key"]) or ["", ""]
+                rec = fill_m(r.get("rec_raw") or "") if r.get("rec_raw") else ""
                 items.append({**r, "edit": edit, "value": val[0], "status": val[1],
-                              "recommended": (edit or {}).get("recommended") or r["recommended"]})
+                              # the report's own wording ("Malware scanning"), the rule's when it has none
+                              "recommended": rec or fill_m((edit or {}).get("recommended") or r["recommended"])})
             if any(i["kind"] == "row" for i in items):
                 out.append({"title": title, "caption": t["caption"], "svc": t["svc"], "rows": items,
                             "name_row": name_row})
@@ -1246,7 +1269,17 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         ev = find_evidence(folder)
         st = client_status(folder)
         built = (folder / ".not_captured.json").exists()
-        counts = {"total": len(visible), "need": sum(1 for r in visible if not r["deployed"]),
+        try:
+            built_vals = json.loads((folder / ".values.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            built_vals = {}
+        bm = built_vals.get("_m") if isinstance(built_vals.get("_m"), dict) else {}
+
+        def from_tool(r):           # filled by the tool (computer list, policy export) - nothing to type
+            if r.get("always") and (built_vals.get(r["key"]) or [""])[0] not in ("", "Not captured"):
+                return True
+            return r["key"].endswith(".name") and bool(bm.get(r["key"].split(".")[0] + "_policy_name"))
+        counts = {"total": len(visible), "need": sum(1 for r in visible if not r["deployed"] and not from_tool(r)),
                   "read": sum(1 for r in visible if r["deployed"] and str(r["deployed"]) == str(r["prefilled"]))}
         settings_files = [{"name": p.name, "at": _fmt_time(p.stat().st_mtime), "docx": p.suffix.lower() == ".docx",
                            "size": f"{p.stat().st_size / 1048576:.1f} MB"} for p in sorted(folder.iterdir())

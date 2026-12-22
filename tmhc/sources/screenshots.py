@@ -200,7 +200,9 @@ def field_catalogue(rules: dict) -> dict[str, dict]:
     def add(rule: dict, prefix: Optional[str] = None, block: Optional[str] = None,
             heading: str = "") -> None:
         key = rule.get("key")
-        if not key or key == "_always" or key.startswith(("inventory.", "logs.", "swp.inventory.")):
+        if not key or key == "_always" or key.startswith(("inventory.", "logs.")):
+            return
+        if key.startswith("swp.inventory.") and rule.get("ask") != "always":
             return
         if rule.get("ask") is False:                  # worked out from other settings, never asked
             return
@@ -237,6 +239,9 @@ def field_catalogue(rules: dict) -> dict[str, dict]:
                     "setting": rule.get("component") or rule.get("group") or "",
                     "recommended": rule.get("recommended", "")
                                    if not rule.get("sub") else f"{rule['sub']}: {rule.get('recommended', '')}"}
+        if rule.get("ask") == "always":               # filled from an export, still editable by hand
+            cat[key]["always"] = True
+            cat[key]["type"] = "text"
         if rule.get("in_place_of"):                   # asked where that (worked-out) row sits in the report
             cat[key]["in_place_of"] = rule["in_place_of"].replace("{p}", prefix or "")
 

@@ -439,3 +439,8 @@ form.show-need .cl-rtable tr.cl-sec{display:none}
 label.pick input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 label.pick{position:relative}
 .msg.bad{background:rgba(214,69,65,.08);border:1px solid rgba(214,69,65,.35);color:var(--bad)}
+.cl-sec-flex{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.cl-sec-name .cl-polname{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;color:var(--mute);margin:0}
+.cl-sec-name .cl-name-input{width:280px;font-weight:600}
+.cl-input textarea{width:100%;font:inherit;font-size:13px;padding:7px 10px;border:1px solid var(--line-2);border-radius:8px;background:var(--input);color:var(--ink);resize:vertical}
+form.show-need .cl-rtable tr.cl-sec.cl-sec-name.cl-need{display:table-row}

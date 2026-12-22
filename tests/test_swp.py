@@ -258,3 +258,31 @@ def test_settings_manual_and_auto_builds(site):
     assert (cfg_path.parent / ".check_builds").exists()               # the timer job checks Trend now
     r = client.post("/settings/check-builds", follow_redirects=False)
     assert r.status_code == 303 and "checked=1" in r.headers["location"]
+
+
+def test_typed_in_names_and_inventory(tmp_path):
+    """No computer list: the policy names and DSA Version / Deployed Agents / Component
+    status typed in on the website drive the headings, the checks and the gap wording."""
+    F = lambda v: {"value": v, "display": v}                          # noqa: E731
+    facts = {"win.name": F("Win Prod"), "lin.name": F("Lin Prod"),
+             "swp.inventory.agent_versions": F("20.0.3.31610 – 11\n20.0.3.8130 – 1\nAgents outdated – 12"),
+             "swp.inventory.deployed": F("23 Agents (dated 01 Dec 2026)\nCritical: 6\nWarning : 6\nManaged: 11"),
+             "swp.inventory.component_status": F("Out-of-date: 23")}
+    prof = {"client_name": "Acme", "product": "Server & Workload Protection", "quarter": "Q4 2026",
+            "check_date": "2026-12-01", "report_date": "2026-12-11",
+            "latest_dsa_windows": "20.0.3.31610", "latest_dsa_linux": "20.0.3.31610",
+            "options": {"rules": "swp", "reader": "none", "fill": "manual"}, "manual_facts": facts}
+    (tmp_path / "profile.yaml").write_text(yaml.safe_dump(prof, allow_unicode=True))
+    hc = build(tmp_path / "profile.yaml")
+    m = hc.metrics
+    assert (m["win_policy_name"], m["lin_policy_name"]) == ("Win Prod", "Lin Prod")
+    assert (m["outdated_agents"], m["deployed_agents"], m["critical"], m["warning"], m["managed"]) == (12, 23, 6, 6, 11)
+    texts = [g.text for g in hc.gaps_server]
+    assert any(t.startswith("12 agents are running on an older version") and "20.0.3.31610 for windows & Linux" in t
+               for t in texts)
+    assert any(t.startswith("All computers are outdated in Component Update Status") for t in texts)
+    from tmhc.sources.screenshots import field_catalogue
+    from tmhc.engine.evaluate import rules_for
+    cat = field_catalogue(rules_for({"rules": "swp"}))
+    assert all(cat[k].get("always") for k in ("win.name", "lin.name", "swp.inventory.deployed",
+                                              "swp.inventory.agent_versions"))

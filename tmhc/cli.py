@@ -225,6 +225,12 @@ def _new_healthcheck(prof: dict) -> tuple[HealthCheck, dt.date]:
         check_date_display=check.strftime("%d-%m-%Y") if check else "",
         report_date=report.strftime("%d/%m/%Y"),
     )
+    # the step-1 build fields (latest agent builds): known for the wording even without exports
+    from .products import PRODUCTS
+    for prod in PRODUCTS.values():
+        for key, *_ in prod.build_fields:
+            if str(prof.get(key) or "").strip():
+                hc.metrics.setdefault(key, str(prof[key]).strip())
     return hc, report
 
 

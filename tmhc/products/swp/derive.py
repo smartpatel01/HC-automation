@@ -9,8 +9,9 @@ the options of a module that is switched off).
 from __future__ import annotations
 
 import datetime as dt
+import re
 
-from ...models import Fact, HealthCheck
+from ...models import Fact, HealthCheck, Source
 from .exports import version_key
 
 
@@ -33,6 +34,7 @@ def _today(hc: HealthCheck) -> dt.date:
 def derive(hc: HealthCheck) -> None:
     f = hc.get
     m = hc.metrics
+    _typed_inventory(hc)
 
     exp = f("license.expiry")
     if exp:
@@ -67,7 +69,9 @@ def derive(hc: HealthCheck) -> None:
         m["component_gap_subject"] = f"{out} computers are outdated"
     for p, default in (("win", "Windows_Server"), ("lin", "Linux_Servers")):
         name = f(f"{p}.name")
-        m.setdefault(f"{p}_policy_name", name.display if name else default)
+        if name is not None and str(name.display).strip():     # typed in / from the policy export
+            m[f"{p}_policy_name"] = str(name.display).strip()
+        m.setdefault(f"{p}_policy_name", default)
     from ..cecp.derive import long_date
     hc.report_date = long_date(hc.report_date)                     # cover: "11 Dec 2026"
 
@@ -112,6 +116,42 @@ def derive(hc: HealthCheck) -> None:
             if st is not None and not st.value:
                 _add(hc, f"{p}.{mod}.rules", None, "N/A", st, f"{p}.state.{mod} is off")
 
+
+
+def _typed_inventory(hc: HealthCheck) -> None:
+    """DSA Version / Deployed Agents / Component status typed in on the website (no computer
+    list, or a correction): the numbers the checks and the gap wording need, read from the text
+    as the analysts write it ("... Agents outdated – 12", "23 Agents ... Critical: 6 Warning : 6
+    Managed: 11", "Out-of-date: 23")."""
+    m = hc.metrics
+
+    def num(rx, text):
+        mt = re.search(rx, text, re.I)
+        return int(mt.group(1)) if mt else None
+    ver = hc.get("swp.inventory.agent_versions")
+    if ver is not None and ver.source == Source.MANUAL and isinstance(ver.value, str):
+        n = num(r"outdated\D{0,6}(\d+)", ver.value)
+        if n is None:
+            n = 0 if re.search(r"up.to.date|latest|none outdated", ver.value, re.I) else None
+        if n is not None:
+            hc.facts[ver.key] = Fact(ver.key, n, ver.display, source=Source.MANUAL, evidence="typed in")
+            m["outdated_agents"] = n
+    dep = hc.get("swp.inventory.deployed")
+    if dep is not None and dep.source == Source.MANUAL and isinstance(dep.value, str):
+        total = num(r"(\d+)\s*agents?", dep.value) or num(r"^\s*(\d+)", dep.value)
+        if total is not None:
+            hc.facts[dep.key] = Fact(dep.key, total, dep.display, source=Source.MANUAL, evidence="typed in")
+            m["deployed_agents"] = total
+        for k in ("critical", "warning", "managed"):
+            v = num(rf"{k}\s*:?\s*(\d+)", dep.value)
+            if v is not None:
+                m[k] = v
+    comp = hc.get("swp.inventory.component_status")
+    if comp is not None and comp.source == Source.MANUAL and isinstance(comp.value, str):
+        out = num(r"out.of.date\s*[:\-–]?\s*(\d+)", comp.value) or 0
+        unk = num(r"unknown\s*[:\-–]?\s*(\d+)", comp.value) or 0
+        hc.facts[comp.key] = Fact(comp.key, out + unk, comp.display, source=Source.MANUAL, evidence="typed in")
+        m["out_of_date"], m["update_unknown"] = out, unk
 
 
 def _analyst_wording(hc: HealthCheck, p: str) -> None:

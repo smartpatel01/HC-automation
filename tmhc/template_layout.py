@@ -51,7 +51,8 @@ def _load(path: str, mtime: float) -> list[dict]:
             if key_cell is None:
                 label = " / ".join(dict.fromkeys(ANY_TOKEN.sub("", t).strip() for t in texts if t.strip()))
                 if label:
-                    rows.append({"kind": "head", "text": label})
+                    raw = " / ".join(dict.fromkeys(t.strip() for t in texts if t.strip()))
+                    rows.append({"kind": "head", "text": label, "raw": raw})
                     last_comp = ""
                 continue
             key = TOKEN.search(tcs[key_cell].xml).group(1)
@@ -59,9 +60,10 @@ def _load(path: str, mtime: float) -> list[dict]:
             merged = not comp and key_cell > 1
             if comp:
                 last_comp = comp
-            rec = ANY_TOKEN.sub("", texts[key_cell - 1]).strip() if key_cell >= 2 else ""
+            rec_raw = texts[key_cell - 1].strip() if key_cell >= 2 else ""
+            rec = ANY_TOKEN.sub("", rec_raw).strip()
             rows.append({"kind": "row", "key": key, "component": comp or last_comp, "sub": merged,
-                         "recommended": rec})
+                         "recommended": rec, "rec_raw": rec_raw})
         out.append({"title": before, "caption": caption, "rows": rows})
     return out
 

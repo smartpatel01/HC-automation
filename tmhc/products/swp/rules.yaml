@@ -27,10 +27,10 @@ server:
            gap: "The license has expired or expiry could not be confirmed ({deployed}). Renew the license to keep receiving updates."}
         - {component: DSM Relay Nodes, recommended: "3", key: swp.relay.count, check: {gte: 3}, fail: info}
         - {component: DSA Version, recommended: "The latest are: {m.latest_dsa_windows}(Windows) {m.latest_dsa_linux} (Linux)",
-           key: swp.inventory.agent_versions, check: zero, gap_rank: 1,
+           key: swp.inventory.agent_versions, check: zero, gap_rank: 1, ask: always,
            gap: "{m.outdated_subject} running on an older version, recommended to upgrade to the latest version. The latest version is {m.latest_versions_text} platforms."}
         - {component: Deployed Agents, recommended: "Purchased License: {m.license_seats} seats", key: swp.inventory.deployed,
-           check: seats_cover}
+           check: seats_cover, ask: always}
         - {component: Agent status, recommended: All managed, key: swp.inventory.status_health, check: zero, show: false, gap_rank: 2,
            gap: "{m.managed} computers are in the managed state, {m.warning} computers are in the warning state, and {m.critical} computers are in a critical state."}
         - {component: Scheduled Task, recommended: Components updates, key: swp.task.component_update, check: enabled, gap_rank: 4,
@@ -41,7 +41,7 @@ server:
            gap: "In schedule tasks, Scan computers for recommendation is not configured, recommended to configure it for all the computers."}
         - {component: Syslog /SIEM Server, recommended: Configured, key: swp.siem, check: enabled, gap_rank: 8,
            gap: "SIEM is not configured, recommended to configure it to send events to an external Syslog."}
-        - {component: Patterns & Components Update Status, recommended: Up to date, key: swp.inventory.component_status,
+        - {component: Patterns & Components Update Status, recommended: Up to date, key: swp.inventory.component_status, ask: always,
            check: zero, gap_rank: 3,
            gap: "{m.component_gap_subject} in Component Update Status, recommended to check the communication and perform a component update again. Apply component updates | TrendAI™ "}
         - {component: Multi factor Authentication, recommended: Enable, key: swp.mfa, check: enabled,
@@ -69,6 +69,8 @@ policy:
   groups:
     - heading: "Policy Effectiveness – {name}"
       rows:
+        # the client's own policy name (every client names them differently) - typed in the table heading
+        - {component: Policy name, recommended: "", key: "{p}.name", check: info, show: false, ask: always}
         - {component: Anti-Malware, recommended: Licensed | Enabled, key: "{p}.mod.am", check: enabled, fail: critical,
            gap: "Anti-Malware module is disabled, recommended to enable it."}
         - {component: Web Reputation, recommended: Licensed | Enabled, key: "{p}.mod.wrs", check: enabled,

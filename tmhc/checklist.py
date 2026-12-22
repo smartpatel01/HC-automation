@@ -105,7 +105,8 @@ def wanted_keys(catalogue: dict[str, dict], covered: Iterable[str]) -> list[str]
     """Settings the analyst may need to supply: everything the exports did not prove."""
     covered = set(covered)
     # platform.* extras feed no report row; leave them out so the list is only what matters
-    return [k for k in catalogue if k not in covered and not k.startswith(("inventory.", "logs.", "platform."))]
+    return [k for k in catalogue if (k not in covered or catalogue[k].get("always"))
+            and not k.startswith(("inventory.", "logs.", "platform."))]
 
 
 def read_values(path: str | Path) -> dict[str, dict]:

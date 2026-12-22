@@ -8,6 +8,8 @@
 {% for l in r.licences %}<div class="cl-lic-row" data-lic-row><input type="date" value="{{ l.date }}" data-lic-date><input type="number" min="0" placeholder="units" value="{{ l.units }}" data-lic-units><button type="button" class="btn ghost small" data-lic-del title="Remove this licence">&times;</button></div>{% endfor %}
 <button type="button" class="btn ghost small" data-lic-add>+ Add licence</button></div>
 {% elif r.choices %}<select name="v::{{ r.key }}"><option value=""></option>{% for c in r.choices %}<option {{ 'selected' if r.deployed==c }}>{{ c }}</option>{% endfor %}{% if r.deployed and r.deployed not in r.choices %}<option selected>{{ r.deployed }}</option>{% endif %}</select>
+{% elif r.key.endswith('.name') %}<input type="text" name="v::{{ r.key }}" value="{{ r.deployed }}" placeholder="{{ tool_value or 'policy name as in the console' }}" class="cl-name-input">
+{% elif r.always %}<textarea name="v::{{ r.key }}" rows="{{ 4 if tool_value and '\n' in tool_value else 2 }}" placeholder="{{ tool_value or 'Filled from the computer list - or type it as in the report' }}">{{ r.deployed }}</textarea>
 {% elif r.type == 'date' %}<input type="date" name="v::{{ r.key }}" value="{{ r.deployed[:10] }}">
 {% else %}<input type="text" name="v::{{ r.key }}" value="{{ r.deployed }}" list="dl-{{ loop_id }}" placeholder="{{ 'number' if r.type=='int' else 'pick or type as shown' }}">
 <datalist id="dl-{{ loop_id }}">{% for s in r.suggest %}<option value="{{ s }}">{% endfor %}</datalist>{% endif %}

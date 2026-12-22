@@ -3,13 +3,16 @@
 <div class="cl-report-head"><div><h2>{{ t.title }}</h2>{% if t.caption %}<div class="muted cl-cap">{{ t.caption }}</div>{% endif %}</div>
 {% if t.name_row %}<label class="cl-polname{{ ' cl-need' if not t.name_row.deployed }}">Policy name {% set r = t.name_row %}{% set loop_id = 'n' ~ t.svc %}{% include "_clinput.html" %}</label>{% endif %}</div>
 <table class="cl-rtable"><thead><tr><th>Component</th><th>Trend Recommended</th><th>Deployed</th><th class="cl-st">Status</th></tr></thead><tbody>
-{% for x in t.rows %}{% if x.kind == 'head' %}<tr class="cl-sec"><td colspan="4">{{ x.text }}</td></tr>
-{% elif x.edit %}{% set r = x.edit %}{% set loop_id = 't' ~ tloop ~ '_' ~ loop.index %}
-<tr class="cl-edit{{ ' cl-need' if not r.deployed }}"{% if r.svc %} data-svc="{{ r.svc }}"{% endif %}>
+{% for x in t.rows %}{% if x.kind == 'head' and x.name_row %}{% set r = x.name_row %}{% set loop_id = 'h' ~ tloop ~ '_' ~ loop.index %}{% set tool_value = x.name_value %}
+<tr class="cl-sec cl-sec-name{{ ' cl-need' if not r.deployed and not x.name_value }}"><td colspan="4"><div class="cl-sec-flex"><span>{{ x.text }}</span>
+<label class="cl-polname">Policy name {% include "_clinput.html" %}</label></div></td></tr>
+{% elif x.kind == 'head' %}<tr class="cl-sec"><td colspan="4">{{ x.text }}</td></tr>
+{% elif x.edit %}{% set r = x.edit %}{% set loop_id = 't' ~ tloop ~ '_' ~ loop.index %}{% set tool_value = x.value if r.always else '' %}
+<tr class="cl-edit{{ ' cl-need' if not r.deployed and not tool_value }}"{% if r.svc %} data-svc="{{ r.svc }}"{% endif %}>
 <td class="{{ 'cl-sub' if x.sub }}">{% if x.sub %}<span class="muted cl-grp">{{ x.component }}</span>{% else %}{{ x.component }}{% endif %}
 {% if r.deployed and r.prefilled and r.deployed|string == r.prefilled|string %}<span class="badge-ocr" title="Read from the screenshots - change it if it is wrong">from screenshot</span>{% endif %}
 {% if r.where %}<div class="cl-where">{{ r.where }}</div>{% endif %}</td>
-<td class="muted cl-rec">{{ x.recommended }}</td><td class="cl-input">{% include "_clinput.html" %}</td>
+<td class="muted cl-rec">{{ x.recommended }}</td><td class="cl-input">{% include "_clinput.html" %}{% if r.always %}<div class="cl-where">{% if x.value and not r.deployed %}from the computer list &ndash; type here to change it{% elif r.deployed %}typed in &ndash; clear it to use the computer list again{% else %}filled from the computer list{% endif %}</div>{% endif %}</td>
 <td class="cl-st">{% if x.status %}<span class="pill {{ x.status }}">{{ x.status|capitalize }}</span>{% endif %}</td></tr>
 {% else %}<tr class="cl-auto"><td class="{{ 'cl-sub' if x.sub }}">{% if x.sub %}<span class="muted cl-grp">{{ x.component }}</span>{% else %}{{ x.component }}{% endif %}</td>
 <td class="muted cl-rec">{{ x.recommended }}</td><td class="cl-val">{% if x.value %}<span>{{ x.value }}</span>{% else %}<span class="muted">&ndash;</span>{% endif %}<div class="cl-where">worked out by the tool</div></td>
