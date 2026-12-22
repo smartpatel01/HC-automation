@@ -53,6 +53,10 @@ class Product:
     # filling the table - (what to export, file types accepted); empty = the table is all
     settings_exports: tuple = ("", "")
     detections: str = ""           # step 3 ("Detections and presentation"): what the logs zip holds
+    # step 2 upload slots besides the screenshots: (slot, label, accept, hint, optional)
+    #   "exports"   - the policy export(s): a zip is unpacked, only the export files are kept
+    #   "computers" - the computer / agent list CSV, saved under the name the reader looks for
+    uploads: tuple = ()
 
     @property
     def folder(self) -> Path:
@@ -90,14 +94,18 @@ PRODUCTS: "OrderedDict[str, Product]" = OrderedDict((p.short, p) for p in [
             settings_how="Read from the policy export and the screenshots (OCR)",
             settings_exports=("the .cmpolicy policy export and the Apex One Security Agent List CSV (or a zip "
                               "with them)", ".cmpolicy,.csv,.zip"),
-            detections="zip with the detection log CSVs (virus/malware, behaviour monitoring ...)"),
+            detections="zip with the detection log CSVs (virus/malware, behaviour monitoring ...)",
+            uploads=(("exports", "Policy export", ".cmpolicy,.zip", "the .cmpolicy file, or a zip with it", False),
+                     ("computers", "Agent list", ".csv", "Apex One Security Agent List CSV", True))),
     Product("SWP", "Server & Workload Protection", "swp", exec_label="Vision one Server and workload Protection",
             build_fields=(("latest_dsa_windows", "Latest Windows agent build", "20.0.3.29020"),
                           ("latest_dsa_linux", "Latest Linux agent build", "20.0.3.28120")),
             evidence="Screenshots Word file + logs zip (Computers.csv, policy .xml exports, IPS / Log Inspection events)",
             settings_how="Read from the exports and the screenshots (OCR)",
             settings_exports=("Computers.csv and the policy .xml exports (or a zip with them)", ".csv,.xml,.zip"),
-            detections="zip with the Intrusion Prevention and Log Inspection event CSVs"),
+            detections="zip with the Intrusion Prevention and Log Inspection event CSVs",
+            uploads=(("exports", "Policy exports zip", ".zip,.xml", "zip with the policy .xml exports (or the .xml files)", False),
+                     ("computers", "Computer list", ".csv", "Computers.csv export", True))),
     Product("CECP", "Cloud Email and Collaboration Protection", "cecp",
             exec_label="TrendAI Cloud Email and Collaboration Protection",
             aliases=("cas", "cloud app security", "email and collaboration"),

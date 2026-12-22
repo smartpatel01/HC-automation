@@ -10,21 +10,28 @@
 
 {% set zip_next = 'settings' %}{% include "_zippw.html" %}
 {% if request.query_params.get('upload') == 'none' %}<p class="msg warn">Choose a file first.</p>{% endif %}
-{% set ex = info[short].settings_exports %}
+
+{% if uperr %}<p class="msg bad">{{ uperr }}</p>{% endif %}
+{% if slots %}<div class="card upl-card">
+<div class="upl-what" style="margin-bottom:6px">{% if not manual %}<span class="num">1</span>{% endif %}<div><h2>Upload</h2>
+<p class="muted">{% if not manual %}The settings are read from these automatically. {% endif %}Each file uploads as soon as you choose it.</p></div></div>
+{% for s in slots %}
+<div class="slot{{ ' has' if s.files }}">
+<div class="slot-what"><b>{{ s.label }}</b>{% if s.optional %} <span class="opt">optional</span>{% endif %}
+<div class="muted">{{ s.hint }}</div>
+{% if s.files %}<div class="slot-files">{% for f in s.files[:4] %}<span>&#10003; {{ f.name }} <span class="muted">{{ f.size }} &middot; {{ f.at }}</span></span>{% endfor %}{% if s.files|length > 4 %}<span class="muted">and {{ s.files|length - 4 }} more</span>{% endif %}</div>{% endif %}</div>
+<form method="post" action="{{ url }}/evidence" enctype="multipart/form-data" data-upload class="slot-form">
+<input type="hidden" name="next" value="settings"><input type="hidden" name="slot" value="{{ s.slot }}">
+{% if s.slot == 'exports' and uperr and 'password' in uperr %}<input type="password" name="zip_password" placeholder="zip password" class="slot-pw" autocomplete="off" autofocus>{% endif %}
+<label class="pick btn{{ ' ghost' if s.files }}">{{ 'Replace' if s.files else 'Choose file' }}<input type="file" name="files" accept="{{ s.accept }}"{% if s.slot == 'exports' %} multiple{% endif %} onchange="if(this.files.length){this.form.requestSubmit?this.form.requestSubmit():this.form.submit()}"></label>
+<noscript><button class="btn small">Upload</button></noscript>
+<div class="upl"><div class="bar big"><i></i></div><div class="live-detail">Uploading...</div></div></form>
+{% if s.files %}<form method="post" action="{{ url }}/evidence/remove" class="slot-rm" onsubmit="return confirm('Remove the {{ s.label|lower }}? The report is rebuilt without it.')">
+<input type="hidden" name="next" value="settings"><input type="hidden" name="slot" value="{{ s.slot }}">{% if s.slot == 'screenshots' %}<input type="hidden" name="name" value="{{ s.files[0].name }}">{% endif %}<button class="linkbtn">Remove</button></form>{% endif %}</div>
+{% endfor %}
+{% if checks %}<ul class="checks">{% for c in checks %}<li class="{{ c.split(':')[0] }}">{{ c }}</li>{% endfor %}</ul>{% endif %}</div>{% endif %}
 
 {% if not manual %}
-{# ---------------- from screenshots: upload, wait for the reading, then fill only what it missed ---------------- #}
-<div class="card upl-card"><div class="upl-row">
-<div class="upl-what"><span class="num">1</span><div><h2>Screenshots{% if ex[0] %} and exports{% endif %}</h2>
-<p class="muted">Word file (.docx) with the console screenshots{% if ex[0] %}, and {{ ex[0] }}{% endif %}. The settings are read from it automatically.</p></div></div>
-<form method="post" action="{{ url }}/evidence" enctype="multipart/form-data" data-upload data-autosubmit class="upl-form">
-<input type="hidden" name="next" value="settings"><input type="hidden" name="logs_mode" value="add">
-<label class="pick btn{{ ' ghost' if shots }}">{{ 'Replace screenshots' if shots else 'Choose screenshots file' }}<input type="file" name="files" accept=".docx{% if ex[0] %},{{ ex[1] }}{% endif %}"{% if ex[0] %} multiple{% endif %} hidden></label>
-<div class="upl"><div class="bar big"><i></i></div><div class="live-detail">Uploading...</div></div></form></div>
-{% if settings_files %}<ul class="filelist">{% for f in settings_files %}<li><span>{{ f.name }}</span><span class="muted">{{ f.size }} &middot; {{ f.at }}</span>
-<form method="post" action="{{ url }}/evidence/remove" data-confirm="Remove {{ f.name|e }}? The report is rebuilt without it." onsubmit="return confirm(this.dataset.confirm)"><input type="hidden" name="name" value="{{ f.name }}"><input type="hidden" name="next" value="settings"><button class="linkbtn">Remove</button></form></li>{% endfor %}</ul>{% endif %}
-{% if checks %}<ul class="checks">{% for c in checks %}<li class="{{ c.split(':')[0] }}">{{ c }}</li>{% endfor %}</ul>{% endif %}</div>
-
 {% if not shots %}
 <div class="empty-state"><span class="num">2</span><div><b>Then fill in what could not be read</b>
 <p class="muted">After the screenshots have been read, the settings OCR could not read are listed here &ndash; only those. Prefer to type everything yourself? Switch to <i>Fill in manually</i> above.</p></div></div>
@@ -32,18 +39,6 @@
 <div class="card reading" data-reload-when-done="/api{{ url }}"><div class="spinner"></div><div><b>Reading the screenshots&hellip;</b>
 <p class="muted" style="margin:2px 0 0"><span data-detail>{{ st.detail or 'Waiting for the reader' }}</span> &ndash; this page refreshes by itself when it is done; you can leave it meanwhile.</p></div></div>
 {% endif %}
-{% endif %}
-
-{% if manual and ex[0] %}
-<div class="card upl-card"><div class="upl-row">
-<div class="upl-what"><div><h2>Settings exports</h2><p class="muted">{{ ex[0] }} &ndash; some rows below are filled from them.</p></div></div>
-<form method="post" action="{{ url }}/evidence" enctype="multipart/form-data" data-upload data-autosubmit class="upl-form">
-<input type="hidden" name="next" value="settings"><input type="hidden" name="logs_mode" value="add">
-<label class="pick btn ghost">Upload exports<input type="file" name="files" accept="{{ ex[1] }}" multiple hidden></label>
-<div class="upl"><div class="bar big"><i></i></div><div class="live-detail">Uploading...</div></div></form></div>
-{% if settings_files %}<ul class="filelist">{% for f in settings_files %}<li><span>{{ f.name }}</span><span class="muted">{{ f.size }} &middot; {{ f.at }}</span>
-<form method="post" action="{{ url }}/evidence/remove" data-confirm="Remove {{ f.name|e }}? The report is rebuilt without it." onsubmit="return confirm(this.dataset.confirm)"><input type="hidden" name="name" value="{{ f.name }}"><input type="hidden" name="next" value="settings"><button class="linkbtn">Remove</button></form></li>{% endfor %}</ul>{% endif %}
-{% if checks %}<ul class="checks">{% for c in checks %}<li class="{{ c.split(':')[0] }}">{{ c }}</li>{% endfor %}</ul>{% endif %}</div>
 {% endif %}
 
 {% if show_tables %}

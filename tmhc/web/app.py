@@ -22,6 +22,7 @@ import secrets
 import shutil
 import time
 import zipfile
+from urllib.parse import quote
 from pathlib import Path
 from typing import Optional
 
@@ -52,7 +53,7 @@ EVIDENCE_EXT = {".docx", ".zip", ".csv", ".cmpolicy", ".xml"}
 # the products (tabs) of the console - each one is a folder in tmhc/products
 PRODUCT_INFO = OrderedDict((p.short, {"name": p.name, "rules": p.rules, "fill": p.fill, "evidence": p.evidence,
                                      "settings_how": p.settings_how, "settings_exports": p.settings_exports,
-                                     "detections": p.detections})
+                                     "detections": p.detections, "uploads": p.uploads})
                            for p in products.PRODUCTS.values())
 
 
@@ -493,6 +494,9 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     templates.env.globals["chosen_services"] = chosen_services
     templates.env.globals["now_year"] = dt.date.today().year
     templates.env.globals["products_info"] = PRODUCT_INFO
+    # stamp on /static links: a deploy is picked up at once, not after the browser's cache runs out
+    templates.env.globals["static_v"] = lambda: str(int(max(
+        (HERE / "static" / n).stat().st_mtime for n in ("app.js", "style.css"))))
 
     def cfg() -> dict:
         return load_config(config_path)
@@ -829,6 +833,18 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         keep_zips = form.get("logs_mode") == "add"          # another part of the logs
         back_to_settings = form.get("next") == "settings"
         ups = [u for u in files if u.filename]
+        slot = str(form.get("slot") or "")
+        if slot:                                              # step 2: one file kind per upload box
+            err = await _upload_slot(folder, slot, ups, str(form.get("zip_password") or ""), c)
+            if err:
+                return RedirectResponse(f"{_job_url(folder)}/checklist?uperr={quote(err)}", status_code=303)
+            prof = _read_profile(folder)
+            prof.setdefault("evidence", {}).update(find_evidence(folder))
+            _write_profile(folder, prof)
+            notes = _check_evidence(folder, (c.get("defaults") or {}).get("zip_password", ""), product_short(prof))
+            (folder / ".upload_check.json").write_text(json.dumps(notes), encoding="utf-8")
+            _go(folder)
+            return RedirectResponse(f"{_job_url(folder)}/checklist?uploaded={slot}", status_code=303)
         for u in ups:
             ext = Path(u.filename).suffix.lower()
             if ext not in EVIDENCE_EXT:
@@ -852,6 +868,75 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         _go(folder)
         return RedirectResponse(f"{_job_url(folder)}/checklist?uploaded=1" if back_to_settings else _job_url(folder),
                                 status_code=303)
+
+    async def _upload_slot(folder: Path, slot: str, ups: list, zip_pw: str, c: dict) -> str:
+        """Store one step-2 upload: the screenshots, the policy export(s) or the computer list.
+        Returns an error message, or "" when stored."""
+        if len(ups) != 1 and slot != "exports":
+            return "Choose one file."
+        ext = {Path(u.filename).suffix.lower() for u in ups}
+        if slot == "screenshots":
+            if ext != {".docx"}:
+                return "The screenshots must be a Word file (.docx)."
+            for old in folder.glob("*.docx"):
+                if not old.name.startswith(("~$", ".")):
+                    old.unlink()
+            tmp = folder / f".upload-{secrets.token_hex(4)}.docx"
+            await _save_upload(ups[0], tmp)
+            tmp.replace(folder / Path(ups[0].filename).name)
+            return ""
+        if slot == "computers":
+            if ext != {".csv"}:
+                return "The computer list must be a .csv file."
+            short = product_short(_read_profile(folder))
+            name = "Computers.csv" if short == "SWP" else (
+                Path(ups[0].filename).name if "agent list" in ups[0].filename.lower() else "Security Agent List.csv")
+            for old in folder.glob("*.csv"):
+                old.unlink()
+            tmp = folder / f".upload-{secrets.token_hex(4)}.csv"
+            await _save_upload(ups[0], tmp)
+            tmp.replace(folder / name)
+            return ""
+        if slot == "exports":
+            keep = (".xml", ".cmpolicy")
+            if not ext <= {".zip", *keep}:
+                return "The policy export must be a .zip or the export files (.xml / .cmpolicy)."
+            staged: list[tuple[str, bytes]] = []
+            for u in ups:
+                tmp = folder / f".upload-{secrets.token_hex(4)}{Path(u.filename).suffix.lower()}"
+                await _save_upload(u, tmp)
+                try:
+                    if tmp.suffix == ".zip":
+                        tries = zip_passwords(zip_pw, str((_read_profile(folder).get("evidence") or {})
+                                                          .get("zip_password") or ""),
+                                              (c.get("defaults") or {}).get("zip_password", ""))
+                        try:
+                            pw = zip_password_for(tmp, tries)
+                        except zipfile.BadZipFile:
+                            return f"{u.filename} is not a valid zip."
+                        if pw is None:
+                            return (f"{u.filename} is password protected and the usual passwords did not open it - "
+                                    f"type its password in the box next to Replace / Choose file, then choose the file again.")
+                        with zipfile.ZipFile(tmp) as z:
+                            for i in z.infolist():
+                                base = Path(i.filename).name
+                                if i.is_dir() or not base.lower().endswith(keep) or base.startswith("."):
+                                    continue
+                                if i.file_size > 200 * 1024 * 1024:
+                                    return f"{base} in the zip is too big."
+                                staged.append((base, z.read(i, pwd=pw.encode() if pw else None)))
+                    else:
+                        staged.append((Path(u.filename).name, tmp.read_bytes()))
+                finally:
+                    tmp.unlink(missing_ok=True)
+            if not staged:
+                return "No .xml or .cmpolicy policy export was found in the zip."
+            for old in [*folder.glob("*.xml"), *folder.glob("*.cmpolicy")]:
+                old.unlink()
+            for name, data in staged:
+                (folder / name).write_bytes(data)
+            return ""
+        return "Unknown upload."
 
     @app.post("/r/{client}/{job}/zip-password")
     async def set_zip_password(request: Request, client: str, job: str):
@@ -881,11 +966,17 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     async def remove_evidence(request: Request, client: str, job: str):
         c = cfg()
         folder = _job_dir(c, client, job)
-        name = Path(str((await request.form()).get("name") or "")).name
-        target = folder / name
-        if not name or name.startswith(".") or Path(name).suffix.lower() not in EVIDENCE_EXT or not target.is_file():
-            raise HTTPException(400, "no such evidence file")
-        target.unlink()
+        form = await request.form()
+        slot = str(form.get("slot") or "")
+        if slot in ("exports", "computers"):           # every file of a step-2 upload box
+            for old in [*folder.glob("*.xml"), *folder.glob("*.cmpolicy")] if slot == "exports" else folder.glob("*.csv"):
+                old.unlink()
+        else:
+            name = Path(str(form.get("name") or "")).name
+            target = folder / name
+            if not name or name.startswith(".") or Path(name).suffix.lower() not in EVIDENCE_EXT or not target.is_file():
+                raise HTTPException(400, "no such evidence file")
+            target.unlink()
         prof = _read_profile(folder)
         evidence = prof.setdefault("evidence", {})
         evidence.pop("logs", None)
@@ -1164,6 +1255,20 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         checks = (json.loads((folder / ".upload_check.json").read_text()) if (folder / ".upload_check.json").exists()
                   else [])
         shots = ev.get("screenshots_docx")
+        # the upload boxes of this step: screenshots (OCR only), then the product's exports
+        def info_of(paths):
+            return [{"name": q.name, "size": f"{q.stat().st_size / 1048576:.1f} MB", "at": _fmt_time(q.stat().st_mtime)}
+                    for q in sorted(paths)]
+        slots = []
+        if not manual:
+            slots.append({"slot": "screenshots", "label": "Screenshots", "accept": ".docx", "optional": False,
+                          "hint": "Word file (.docx) with the console screenshots",
+                          "files": info_of(q for q in folder.glob("*.docx") if not q.name.startswith(("~$", ".")))})
+        for sl, label, accept, hint, optional in PRODUCT_INFO[short].get("uploads", ()):
+            found = ([*folder.glob("*.xml"), *folder.glob("*.cmpolicy")] if sl == "exports" else
+                     list(folder.glob("*.csv")))
+            slots.append({"slot": sl, "label": label, "accept": accept, "hint": hint, "optional": optional,
+                          "files": info_of(found)})
         # OCR mode: nothing to fill until the screenshots have been read once
         # (a rebuild after a saved answer is not "reading": the page must not reload while typing)
         reread = bool(shots and built and (folder / shots).stat().st_mtime > (folder / ".not_captured.json").stat().st_mtime)
@@ -1171,6 +1276,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         return render(request, "checklist.html", url=_job_url(folder), step=2, steps=_step_state(folder, prof),
                       info=PRODUCT_INFO, settings_files=settings_files, layout=layout, extra=extra,
                       missing=missing, zip_needed=_zip_needed(folder), checks=checks, services=choices_,
+                      slots=slots, uperr=request.query_params.get("uperr"),
                       chosen=chosen, manual=manual, built=built, st=st, counts=counts, shots=shots,
                       reading=reading, show_tables=manual or (shots and built),
                       prof=prof, quarter=quarter_of(prof), short=short, active="clients")

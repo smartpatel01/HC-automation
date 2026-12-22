@@ -284,12 +284,12 @@ def test_cecp_service_buttons_on_new_report_and_checklist(site):
     assert "gm.asp" in keys and "gm.name" in keys and not any(k.startswith(("spo.", "gdr.")) for k in keys)
     page = client.get(url + "/checklist").text
     # screenshots mode, nothing uploaded yet: only the upload, no tables to fill
-    assert "Choose screenshots file" in page and "cl-report" not in page
+    assert 'name="slot" value="screenshots"' in page and "cl-report" not in page
     client.post(url + "/fill-mode", data={"mode": "manual"})
     page = client.get(url + "/checklist").text
     import re
     cards = re.findall(r'class="card cl-report svc-table-card" style="padding:0" data-svc="(\w+)"', page)
-    assert cards == ["exo", "gm"] and "Choose screenshots file" not in page   # the client's services only
+    assert cards == ["exo", "gm"] and 'name="slot" value="screenshots"' not in page   # the client's services only
     assert "Exchange Online, Gmail" in page and "?step=1" in page             # changed in step 1
     # switch Google Drive on (and Gmail off) while filling in: profile, checklist rows and a rebuild
     form = {"_svc_form": "1", "scope_exo": "1", "scope_gdr": "1", "v::gm.asp": "Enabled",
@@ -361,7 +361,7 @@ def test_fill_mode_ocr_or_manual(site):
     url = r.headers["location"]
     page = client.get(url + "/checklist").text
     assert '<button name="mode" value="manual" class="on"' in page and "svc-card-pick" not in page
-    assert "Choose screenshots file" not in page and 'data-autosave' in page
+    assert 'name="slot" value="screenshots"' not in page and 'data-autosave' in page
     cards = re.findall(r'class="card cl-report svc-table-card" style="padding:0" data-svc="(\w+)"', page)
     assert cards == ["exo", "teams"]                                     # only the client's services
     assert 'data-svc="spo"' not in page and "Not captured in the last report" not in page   # each row once
@@ -380,7 +380,7 @@ def test_three_steps_details_settings_detections(site, tmp_path):
     assert (folder / "profile.yaml").exists() and not (folder / watch.GO_FILE).exists()
     url = r.headers["location"][:-len("/checklist")]
     page = client.get(url + "/checklist").text
-    assert "Step 2" in page and "Computers.csv and the policy .xml exports" in page
+    assert "Step 2" in page and "Computers.csv export" in page
     assert 'name="screenshots_docx"' not in page and 'value="settings"' in page        # manual: no screenshots box
     # settings export first (loose Computers.csv), back to the table
     up = client.post(url + "/evidence", data={"next": "settings", "logs_mode": "add"},
@@ -490,7 +490,7 @@ def test_settings_autosave_and_mode_switch(site):
     url = r.headers["location"][:-len("/checklist")]
     folder = next((inbox / "Auto Co").glob("CECP *"))
     page = client.get(url + "/checklist").text
-    assert "Choose screenshots file" in page and "data-autosave" not in page        # OCR: upload first
+    assert 'name="slot" value="screenshots"' in page and "data-autosave" not in page        # OCR: upload first
     # screenshots uploaded but not read yet: a waiting card that reloads itself, still no tables
     client.post(url + "/evidence", data={"next": "settings", "logs_mode": "add"},
                 files={"files": ("shots.docx", b"PK\x03\x04")})
@@ -502,7 +502,7 @@ def test_settings_autosave_and_mode_switch(site):
     prof = yaml.safe_load((folder / "profile.yaml").read_text())
     assert prof["options"]["fill"] == "manual" and prof["options"]["reader"] == "none"
     page = client.get(url + "/checklist").text
-    assert "data-autosave" in page and "Choose screenshots file" not in page and "Reading the screenshots" not in page
+    assert "data-autosave" in page and 'name="slot" value="screenshots"' not in page and "Reading the screenshots" not in page
     # autosave: JSON back, value stored, report queued
     r = client.post(url + "/checklist", data={"v::exo.asp": "Enabled"}, headers={"X-Autosave": "1"})
     assert r.status_code == 200 and r.json()["saved"] == 1
@@ -513,3 +513,52 @@ def test_settings_autosave_and_mode_switch(site):
     client.post(url + "/fill-mode", data={"mode": "ocr"})
     prof = yaml.safe_load((folder / "profile.yaml").read_text())
     assert prof["options"]["fill"] == "ocr" and prof["options"]["reader"] == "ocr"
+
+
+def test_settings_upload_boxes(site, tmp_path):
+    """Step 2 has one upload box per kind of file: screenshots, the policy exports (a zip is
+    unpacked to its exports, password tried) and the optional computer list."""
+    import io
+    import subprocess
+    client, cfg_path, inbox = site
+    _login(client)
+    r = client.post("/new", data={"client_name": "Box Co", "product": "Server & Workload Protection",
+                                  "latest_dsa_windows": "20.0.3.1", "latest_dsa_linux": "20.0.3.1"},
+                    follow_redirects=False)
+    url = r.headers["location"][:-len("/checklist")]
+    folder = next((inbox / "Box Co").glob("SWP *"))
+    page = client.get(url + "/checklist").text
+    for slot in ("screenshots", "exports", "computers"):
+        assert f'name="slot" value="{slot}"' in page
+    assert "?v=" in page                                          # static files carry a version stamp
+
+    def up(slot, name, data, **extra):
+        return client.post(url + "/evidence", data={"next": "settings", "slot": slot, **extra},
+                           files={"files": (name, data)}, follow_redirects=False)
+
+    r = up("screenshots", "shots.zip", b"PK")                     # wrong kind for the box
+    assert "uperr=" in r.headers["location"] and not list(folder.glob("*.zip"))
+    assert up("screenshots", "Shots.docx", b"PK\x03\x04").headers["location"].endswith("uploaded=screenshots")
+    # a zip with the policy exports, protected with the usual password
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "Win.xml").write_text("<Export/>")
+    (src / "notes.txt").write_text("x")
+    subprocess.run(["zip", "-q", "-j", "-P", "novirus", str(tmp_path / "p.zip"), str(src / "Win.xml"),
+                    str(src / "notes.txt")], check=True)
+    assert up("exports", "policies.zip", (tmp_path / "p.zip").read_bytes()).headers["location"].endswith("uploaded=exports")
+    assert (folder / "Win.xml").exists() and not list(folder.glob("*.zip")) and not (folder / "notes.txt").exists()
+    # another password: asked for, then accepted
+    subprocess.run(["zip", "-q", "-j", "-P", "s3cret", str(tmp_path / "q.zip"), str(src / "Win.xml")], check=True)
+    r = up("exports", "q.zip", (tmp_path / "q.zip").read_bytes())
+    assert "password" in r.headers["location"]
+    assert 'name="zip_password"' in client.get(r.headers["location"]).text
+    assert up("exports", "q.zip", (tmp_path / "q.zip").read_bytes(), zip_password="s3cret").headers["location"].endswith("uploaded=exports")
+    # the computer list keeps the name the reader looks for
+    up("computers", "export (3).csv", b"Name\nA\n")
+    assert (folder / "Computers.csv").exists()
+    from tmhc import watch
+    assert sorted(watch.find_evidence(folder)) == ["logs", "screenshots_docx"]
+    # remove a whole box
+    client.post(url + "/evidence/remove", data={"next": "settings", "slot": "exports"})
+    assert not list(folder.glob("*.xml"))

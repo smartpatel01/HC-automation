@@ -424,3 +424,18 @@ form.show-need .cl-rtable tr.cl-sec{display:none}
 .more-fields{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
 .more-fields summary{cursor:pointer;font-weight:600;color:var(--head)}
 .more-fields[open] summary{margin-bottom:10px}
+
+/* ---- step 2 upload boxes: one row per kind of file ---- */
+.slot{display:flex;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.slot-what{flex:1;min-width:260px}
+.slot-what b{color:var(--head)}
+.slot .opt{font-size:11px;font-weight:600;color:var(--mute);background:var(--soft-2);border-radius:5px;padding:1px 6px;margin-left:4px}
+.slot-files{display:flex;flex-direction:column;gap:2px;margin-top:4px;font-size:13px}
+.slot-files>span{color:var(--teal-d);font-weight:600}
+.slot-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;flex:0 1 auto}
+.slot-form .upl{flex-basis:100%;min-width:260px}
+.slot-pw{width:200px;padding:7px 10px;font-size:13px}
+.slot-rm{margin:0}
+label.pick input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+label.pick{position:relative}
+.msg.bad{background:rgba(214,69,65,.08);border:1px solid rgba(214,69,65,.35);color:var(--bad)}
