@@ -539,6 +539,12 @@ def test_settings_upload_boxes(site, tmp_path):
     r = up("screenshots", "shots.zip", b"PK")                     # wrong kind for the box
     assert "uperr=" in r.headers["location"] and not list(folder.glob("*.zip"))
     assert up("screenshots", "Shots.docx", b"PK\x03\x04").headers["location"].endswith("uploaded=screenshots")
+    import shutil
+    if not shutil.which("zip"):                               # making a password zip needs the zip tool
+        client.post(url + "/evidence", data={"next": "settings", "slot": "computers"},
+                    files={"files": ("export (3).csv", b"Name\nA\n")})
+        assert (folder / "Computers.csv").exists()
+        pytest.skip("zip not installed - the password-zip part of this test needs it")
     # a zip with the policy exports, protected with the usual password
     src = tmp_path / "src"
     src.mkdir()

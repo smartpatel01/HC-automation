@@ -108,7 +108,8 @@ if [ "$MODE" = system ]; then
 fi
 
 say "Self-test"
-( cd "$REPO" && "$PY" -m pytest -q -p no:cacheprovider 2>&1 | tail -1 )
+# the summary line, and the name of any test that failed
+( cd "$REPO" && "$PY" -m pytest -q -p no:cacheprovider -rf 2>&1 | grep -E "^FAILED|passed|failed" | tail -6 )
 
 # ---------------------------------------------------------------- data folder + config
 mkdir -p "$INBOX_ROOT/inbox"
