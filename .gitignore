@@ -16,4 +16,5 @@ __pycache__/
 .venv/
 *.egg-info/
 build/
+tmhc/BUILD
 *.egg-info/

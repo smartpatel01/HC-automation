@@ -444,3 +444,4 @@ label.pick{position:relative}
 .cl-sec-name .cl-name-input{width:280px;font-weight:600}
 .cl-input textarea{width:100%;font:inherit;font-size:13px;padding:7px 10px;border:1px solid var(--line-2);border-radius:8px;background:var(--input);color:var(--ink);resize:vertical}
 form.show-need .cl-rtable tr.cl-sec.cl-sec-name.cl-need{display:table-row}
+.build-id{font-size:11px;color:var(--mute);margin-right:4px;font-family:ui-monospace,monospace}

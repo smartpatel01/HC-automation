@@ -23,4 +23,4 @@ include = ["tmhc*"]
 
 [tool.setuptools.package-data]
 tmhc = ["products/*/*.yaml", "products/*/*.docx", "products/*/*.pptx", "products/*/tools/*.yaml",
-        "render/assets/*.png", "web/templates/*.html", "web/static/*"]
+        "render/assets/*.png", "web/templates/*.html", "web/static/*", "BUILD"]

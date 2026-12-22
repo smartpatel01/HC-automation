@@ -568,3 +568,11 @@ def test_settings_upload_boxes(site, tmp_path):
     # remove a whole box
     client.post(url + "/evidence/remove", data={"next": "settings", "slot": "exports"})
     assert not list(folder.glob("*.xml"))
+
+
+def test_version_is_public_and_shown(site):
+    client, cfg_path, inbox = site
+    r = client.get("/version")
+    assert r.status_code == 200 and r.text.strip()
+    _login(client)
+    assert f"v {r.text.strip()}" in client.get("/").text

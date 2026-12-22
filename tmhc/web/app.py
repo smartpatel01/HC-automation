@@ -28,7 +28,7 @@ from typing import Optional
 
 import yaml
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -51,6 +51,16 @@ COOKIE = "tmhc_session"
 EVIDENCE_EXT = {".docx", ".zip", ".csv", ".cmpolicy", ".xml"}
 # products with a rule pack: tab id -> (product name, rule pack). More as packs are added.
 # the products (tabs) of the console - each one is a folder in tmhc/products
+def _build_id() -> str:
+    """The installed version (deploy/install.sh writes tmhc/BUILD): footer and /version."""
+    try:
+        return (HERE.parent / "BUILD").read_text(encoding="utf-8").strip() or "dev"
+    except OSError:
+        return "dev"
+
+
+BUILD_ID = _build_id()
+
 PRODUCT_INFO = OrderedDict((p.short, {"name": p.name, "rules": p.rules, "fill": p.fill, "evidence": p.evidence,
                                      "settings_how": p.settings_how, "settings_exports": p.settings_exports,
                                      "detections": p.detections, "uploads": p.uploads})
@@ -494,6 +504,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     templates.env.globals["chosen_services"] = chosen_services
     templates.env.globals["now_year"] = dt.date.today().year
     templates.env.globals["products_info"] = PRODUCT_INFO
+    templates.env.globals["build_id"] = BUILD_ID
     # stamp on /static links: a deploy is picked up at once, not after the browser's cache runs out
     templates.env.globals["static_v"] = lambda: str(int(max(
         (HERE / "static" / n).stat().st_mtime for n in ("app.js", "style.css"))))
@@ -522,7 +533,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
             host = request.headers.get("host", "")
             if origin and re.sub(r"^https?://", "", origin).split("/")[0] != host:
                 return HTMLResponse("Cross-site request refused", status_code=403)
-        if path.startswith("/static") or path in ("/login", "/favicon.ico"):
+        if path.startswith("/static") or path in ("/login", "/favicon.ico", "/version"):
             return await call_next(request)
         if not user_of(request):
             if path.startswith("/api/"):
@@ -534,6 +545,11 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         return resp
 
     # ---------------- login ------------------------------------------------
+    @app.get("/version", response_class=PlainTextResponse)
+    def version():
+        """The version this server runs (checked by deploy/install.sh after a restart)."""
+        return BUILD_ID
+
     @app.get("/login", response_class=HTMLResponse)
     def login_page(request: Request):
         configured = bool((cfg().get("web") or {}).get("users"))

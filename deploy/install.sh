@@ -102,9 +102,15 @@ say "Python environment in $VENV"
 [ -x "$PY" ] || python3 -m venv "$VENV"
 "$VENV/bin/pip" install -q --upgrade pip
 "$VENV/bin/pip" install -q -r "$REPO/requirements.txt"
+# the version being installed: shown in the website footer and checked after the restart
+BUILD_ID="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M)"
+echo "$BUILD_ID" > "$REPO/tmhc/BUILD"
 if [ "$MODE" = system ]; then
-  # the program is installed into the venv, so the services never read /root
-  "$VENV/bin/pip" install -q --no-deps --force-reinstall "$REPO"
+  # the program is installed into the venv, so the services never read /root;
+  # an old build/ folder must not hand pip yesterday's files
+  rm -rf "$REPO/build" "$REPO"/*.egg-info
+  "$VENV/bin/pip" install -q --no-deps --force-reinstall --no-cache-dir "$REPO"
+  find "$VENV" -path "*tmhc*" -name "*.pyc" -delete 2>/dev/null || true
 fi
 
 say "Self-test"
@@ -342,6 +348,16 @@ $HARDEN
 WantedBy=multi-user.target
 EOF
     start_service tmhc-web
+    # the website must now run this version - not a copy left from an earlier install
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      RUNNING=$("$PY" -c "import urllib.request,sys; print(urllib.request.urlopen('http://127.0.0.1:%s/version' % sys.argv[1], timeout=2).read().decode().strip())" "$PORT" 2>/dev/null || true)
+      [ -n "$RUNNING" ] && break; sleep 1
+    done
+    if [ "$RUNNING" = "$BUILD_ID" ]; then
+      echo "website runs version $BUILD_ID"
+    else
+      warn "the website answers with version '${RUNNING:-nothing}', not $BUILD_ID - run: sudo systemctl restart tmhc-web tmhc-watch; systemctl cat tmhc-web"
+    fi
   fi
   if command -v ufw >/dev/null && $SUDO ufw status | grep -q "Status: active"; then
     $SUDO ufw allow from 192.168.0.0/16 to any port "$PORT" proto tcp >/dev/null
