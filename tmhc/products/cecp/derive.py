@@ -173,7 +173,25 @@ def derive(hc: HealthCheck) -> None:
             m[f"dlp_{k}_line"] = ("Policy is enabled for Data Loss Prevention." if enabled else
                                   ("Policy is not enabled for all users of Data Loss Prevention." if k == "exo"
                                    else "Policy is not enabled for Data Loss Prevention."))
-    seen = [x for x in dlp.values() if x is not None]
+    # Keep grouped facts from existing profiles and OCR as a fallback.
+    scope_facts = {}
+    for scope in m.get("scope_ids", POLICIES):
+        family = ("exo" if scope in ("exo", *EXCHANGE_INLINE)
+                  else "google" if scope in (*GMAIL, "gdr") else "collab")
+        observed = f(f"{scope}.dlp")
+        scope_facts[scope] = observed if observed is not None else dlp[family]
+        if observed is None:
+            line = m.get(f"dlp_{family}_line", "Policy status was not captured.")
+        else:
+            line = {
+                "enabled": "Policy is enabled for Data Loss Prevention.",
+                "partially enabled": "Policy is not enabled for all users of Data Loss Prevention.",
+                "disabled": "Policy is not enabled for Data Loss Prevention.",
+                "true": "Policy is enabled for Data Loss Prevention.",
+                "false": "Policy is not enabled for Data Loss Prevention.",
+            }.get(str(observed.value).lower(), "Policy status was not captured.")
+        m[f"dlp_{scope}_line"] = line
+    seen = [x for x in scope_facts.values() if x is not None]
     if seen:
         any_on = any(str(x.value).lower() in ("enabled", "partially enabled", "true") for x in seen)
         _add(hc, "cecp.dlp_any", any_on, "Enabled" if any_on else "Disabled", seen[0], "DLP policy lists")

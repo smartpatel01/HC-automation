@@ -100,8 +100,8 @@ server:
   103: lin.send_policy
   104: lin.kernel_update
   105: lin.self_protection
-  106: lin.census
-  107: lin.reco_scan
+  106: lin.reco_scan
+  107: lin.census
   108: lin.cpu_control
   109: lin.engine_mode
   110: lin.failure_response

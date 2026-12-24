@@ -7,7 +7,6 @@
 <div class="pick-top"><span class="tag {{ k }}">{{ k }}</span><span class="pick-go">Select &rarr;</span></div>
 <h2>{{ v.name }}</h2>
 <dl><dt>Upload</dt><dd>{{ v.evidence }}</dd><dt>Settings</dt><dd>{{ v.settings_how }}</dd></dl>
-<p class="muted pick-sec">{{ sections[k]|length }} settings sections &middot; {{ sections[k]|sum(attribute=1) }} rows</p>
 </a>{% endfor %}
 </div>
 {% endblock %}

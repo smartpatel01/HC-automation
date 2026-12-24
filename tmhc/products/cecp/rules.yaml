@@ -95,6 +95,10 @@ policy:
     - {scopes: [gm, gmi, gmo], set_heading: "In {names}:", heading: "In {name}:"}
     - {scopes: [gdr], heading: "In {name}:"}
   groups:
+    - heading: Data Loss Prevention
+      rows:
+        - {component: DLP Policy coverage, key: "{p}.dlp", check: info, show: false,
+           choices: [Enabled, Partially enabled, Disabled]}
     # ======================== Exchange Online ========================
     - heading: General
       only: [exo]

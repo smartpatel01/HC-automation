@@ -55,7 +55,7 @@ server:
           key: inventory.deployed_agents
           check: seats_cover
           gap: "Deployed agents ({m.deployed_agents}) exceed the purchased seat count ({m.license_seats}). Review license usage."
-        - component: Apex One Agent Build
+        - component: Security Agent Build
           recommended: "Latest: {m.latest_build}"
           key: inventory.outdated_agents
           display_key: inventory.agent_build
@@ -153,6 +153,7 @@ server:
         - {component: Web Reputation service/File Reputation service, recommended: Enable, key: global.wrs_frs_sources, check: enabled, fail: info}
         - {component: Smart Protection Feedback, recommended: Enable, key: global.smart_protection_feedback, check: enabled}
         - {component: Suspicious Object List Settings (Apex One is subscribed to the Suspicious Object lists on the registered Apex Central server), recommended: Subscribe, key: global.so_subscribed, check: enabled}
+        - {component: Test Connection, recommended: Successful, key: global.so_connection, check: {equals: Successful}, choices: [Successful, Failed]}
         - {component: Agent Setting Enable Suspicious URL list Enable Suspicious IP list Enable Suspicious File list Enable Suspicious Domain list, recommended: Enable, key: global.so_lists_enabled, check: enabled}
         - {component: "Update the Suspicious Object lists on Security Agents:", recommended: Automatically after updating the Suspicious Object lists on the server, key: global.so_auto_update, check: enabled}
 
@@ -178,6 +179,7 @@ policy:
            summary: {partially enabled: "**Event notifications** are partially configured.", _default: "**Event notifications** are {deployed_lower}."},
            gap: "In Standard Endpoint Protection Event Notifications are {deployed}, recommended to enable all notifications for Advanced Threat Activity & Known threat activity."}
         - {component: Inactive Agents Automatically remove agents if inactive, recommended: 30 Days, key: admin.inactive_agent_removal, check: enabled}
+        - {component: Reports, recommended: Schedule Reports, key: admin.scheduled_reports, check: {equals: Configured}, choices: [Configured, Not configured]}
         - {component: Suspicious Object Sync Managed Products, recommended: Send suspicious objects to managed products, key: admin.so_sync, check: enabled}
 
     - heading: "{policy_name} - Policy Review"

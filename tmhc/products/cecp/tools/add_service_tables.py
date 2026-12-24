@@ -34,20 +34,20 @@ from tmhc.products.cecp.report import CECP_BLOCK_MARKERS, _renumber_captions  # 
 from tmhc.render.docx_utils import paragraph_text, set_cell_text  # noqa: E402
 
 # Tables added to the template, in report order:
-# id -> (heading label, heading end, caption, placed after the block of, DLP line).
+# id -> (heading label, heading end, caption, placed after the block of).
 # Heading = label + bold policy-name token + end, formatted like the Exchange / Teams headings.
 EXTRA = {
     "exin": ("Exchange Online (Inline Mode) Inbound Policy: ", "", "Exchange Online Inline - Inbound Policy",
-             "exo", "{{m.dlp_exo_line}}"),
+             "exo"),
     "exout": ("Exchange Online (Inline Mode) Outbound Policy: ", "", "Exchange Online Inline - Outbound Policy",
-              "exo", "{{m.dlp_exo_line}}"),
-    "tchat": ("Teams Chat \u2013 ", " :", "Teams Chat Policy", "teams", "{{m.dlp_collab_line}}"),
-    "gm": ("Gmail Policy ATP: ", "", "Gmail Policy", "teams", "{{m.dlp_google_line}}"),
+              "exo"),
+    "tchat": ("Teams Chat \u2013 ", " :", "Teams Chat Policy", "teams"),
+    "gm": ("Gmail Policy ATP: ", "", "Gmail Policy", "teams"),
     "gmi": ("Gmail (Inline Mode) \u2013 Inbound Protection Policy: ", "", "Gmail Inline Inbound Policy",
-            "teams", "{{m.dlp_google_line}}"),
+            "teams"),
     "gmo": ("Gmail (Inline Mode) \u2013 Outbound Protection Policy: ", "", "Gmail Inline Outbound Policy",
-            "teams", "{{m.dlp_google_line}}"),
-    "gdr": ("Google Drive \u2013 ", " :", "Google Drive Policy", "teams", "{{m.dlp_google_line}}"),
+            "teams"),
+    "gdr": ("Google Drive \u2013 ", " :", "Google Drive Policy", "teams"),
 }
 MARKERS = CECP_BLOCK_MARKERS
 
@@ -121,7 +121,7 @@ def build(template: Path, out: Path) -> list[str]:
     head_runs = head_p.findall(qn("w:r"))
     plain_run = head_runs[0]
     bold_run = next(r for r in head_runs if "{{m.teams_policy_name}}" in _text(r))
-    for sid, (label, end, caption, after, dlp_line) in EXTRA.items():
+    for sid, (label, end, caption, after) in EXTRA.items():
         if after not in anchors:
             blk = _block(body, MARKERS[after])
             if blk is None:
@@ -163,7 +163,7 @@ def build(template: Path, out: Path) -> list[str]:
         dlp = copy.deepcopy(proto_dlp)
         for tnode in dlp.iter(qn("w:t")):
             if tnode.text and "{{m.dlp_" in tnode.text:
-                tnode.text = dlp_line
+                tnode.text = "{{m.dlp_" + sid + "_line}}"
         t.append(dlp)
 
         c = copy.deepcopy(cap_p)

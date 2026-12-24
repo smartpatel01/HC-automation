@@ -329,7 +329,7 @@ def test_template_has_a_table_per_service():
     for marker in ("{{m.exo_policy_name}}", "{{m.exin_policy_name}}", "{{m.exout_policy_name}}", "{{=exin.asp.bec}}",
                    "{{m.gm_policy_name}}", "{{m.gmi_policy_name}}",
                    "{{m.gmo_policy_name}}", "{{m.gdr_policy_name}}", "{{m.tchat_policy_name}}", "{{=tchat.wrs.dynamic}}", "{{=gm.asp.bec}}", "{{=gdr.va.action_state}}",
-                   "{{m.dlp_google_line}}"):
+                   "{{m.dlp_gmi_line}}", "{{m.dlp_gdr_line}}"):
         assert marker in xml
     # every Google rule row has a cell in the template and vice versa
     from tmhc.sources import screenshots
@@ -377,6 +377,26 @@ def test_report_has_only_the_selected_service_tables(tmp_path):
     assert services == ["Exchange Online, Gmail, Google Drive"]                # from the selection
     gaps = " ".join(c.text for r in d.tables[-1].rows for c in r.cells)
     assert "In Corp Gmail Policy:" in gaps and "File Blocking is currently disabled" in gaps
+
+
+@pytest.mark.parametrize(("scopes", "policy_rows", "reviewed"), [
+    (["exo"], [50], False),
+    (["gm", "gmi", "gmo", "gdr"], [45, 37, 32, 23], False),
+    (["exo"], [50], True),
+])
+def test_service_selection_and_email_reporting_layout(scopes, policy_rows, reviewed):
+    from tmhc.products.cecp.plugin import prepare_report
+
+    hc = HealthCheck(client_name="Example")
+    if reviewed:
+        hc.facts["cecp.email_reporting"] = Fact("cecp.email_reporting", False, "Disabled", Source.MANUAL)
+    evaluate(hc, load_rules("cecp", scopes=scopes))
+    doc = docx.Document(ROOT / "tmhc/products/cecp/report_template.docx")
+    prepare_report(doc, hc)
+
+    assert [len(table.rows) for table in doc.tables[3:-1]] == policy_rows
+    assert len(doc.tables[2].rows) == 11 + reviewed
+    assert ("Email Reporting" in [row.cells[0].text for row in doc.tables[2].rows]) == reviewed
 
 
 def test_exchange_inline_policies():
@@ -824,3 +844,20 @@ def test_file_services_share_gaps_and_report_their_actions(tmp_path):
     assert any("Unscannable compressed files" in t for t in texts)
     assert any(t.startswith("Virtual Analyzer action for Low Risk & Unrated is set to Pass") and t.endswith("in files.")
                for t in texts)
+
+
+def test_dlp_coverage_is_independent_for_each_selected_policy():
+    from tmhc.products.cecp.plugin import derive
+
+    hc = HealthCheck(client_name="Example")
+    hc.add_facts([
+        Fact("gm.dlp", "Enabled", "Enabled", Source.MANUAL),
+        Fact("gmi.dlp", "Partially enabled", "Partially enabled", Source.MANUAL),
+        Fact("gdr.dlp", "Disabled", "Disabled", Source.MANUAL),
+    ])
+    derive(hc, load_rules("cecp", scopes=["gm", "gmi", "gmo", "gdr"]))
+    assert hc.metrics["dlp_gm_line"] == "Policy is enabled for Data Loss Prevention."
+    assert hc.metrics["dlp_gmi_line"] == "Policy is not enabled for all users of Data Loss Prevention."
+    assert hc.metrics["dlp_gmo_line"] == "Policy status was not captured."
+    assert hc.metrics["dlp_gdr_line"] == "Policy is not enabled for Data Loss Prevention."
+    assert hc.get("cecp.dlp_any").value is True

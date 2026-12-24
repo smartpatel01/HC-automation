@@ -168,7 +168,8 @@ def test_template_keeps_analyst_tables_row_for_row():
     from tmhc.render.docx_report import DEFAULT_TEMPLATE
     xml = docx.Document(str(DEFAULT_TEMPLATE)).element.xml
     assert "{{SERVER_TABLE}}" not in xml and "{{POLICY_TABLE}}" not in xml
-    assert len(re.findall(r"\{\{=[A-Za-z0-9_.]+\}\}", xml)) == 39 + 168
+    assert len(re.findall(r"\{\{=[A-Za-z0-9_.]+\}\}", xml)) == 40 + 169
+    assert "{{=global.so_connection}}" in xml and "{{=admin.scheduled_reports}}" in xml
     assert "{{m.license_seats}}" in xml and "{{m.latest_build}}" in xml
 
 

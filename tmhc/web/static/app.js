@@ -70,8 +70,6 @@
         location.reload();               // finished - show the downloads
       }
     });
-    var s = document.getElementById("stat-active");
-    if (s) s.textContent = active.length;
   }
 
   var timer = null;

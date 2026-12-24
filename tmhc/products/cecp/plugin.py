@@ -12,6 +12,7 @@ from . import derive as _derive
 from .deck import build_deck  # noqa: F401  - Product Efficacy slides
 from .exports import load_exports  # noqa: F401  - detection log, monthly report PDF
 from .report import GAP_HEADER, drop_unselected_services, fill_detections, findings, single_policy_gaps  # noqa: F401
+from ...models import Status
 from ...render.docx_report import fill_gap_table
 from docx.oxml.ns import qn
 
@@ -26,9 +27,19 @@ def derive(hc, rules) -> None:
 
 
 def prepare_report(doc, hc) -> None:
-    """Only the tables of the services reviewed for this client stay in the report."""
+    """Keep the selected service tables and show Email Reporting when reviewed."""
     if hc.metrics.get("policy_scope_ids"):
         drop_unselected_services(doc, hc.metrics["policy_scope_ids"])
+    if any(row.key == "cecp.email_reporting" and row.status != Status.UNKNOWN
+           for row in hc.rows_server):
+        return
+    token = "{{=cecp.email_reporting}}"
+    overview = find_table_with(doc, token)
+    if overview is not None:
+        for row in overview.rows:
+            if any(cell.text.strip() == token for cell in row.cells):
+                overview._tbl.remove(row._tr)
+                break
 
 
 def fill_gaps(doc, hc) -> None:

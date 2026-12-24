@@ -576,3 +576,20 @@ def test_version_is_public_and_shown(site):
     assert r.status_code == 200 and r.text.strip()
     _login(client)
     assert f"v {r.text.strip()}" in client.get("/").text
+
+
+def test_dashboard_and_polling_skip_unneeded_outputs(site, monkeypatch):
+    client, _, _ = site
+    _login(client)
+    assert _new(client, "Alpha", quarter="Q1 2026").status_code == 303
+    assert 'id="report-search"' in client.get("/").text
+
+    def unexpected(folder):
+        pytest.fail(f"Unnecessary report read for {folder}")
+
+    monkeypatch.setattr(webapp, "_outputs", unexpected)
+    monkeypatch.setattr(webapp, "_pending_count", unexpected)
+    page = client.get("/?tab=cecp").text
+    assert "No CECP reports yet" in page and "Alpha" not in page
+    assert "1 report" in page and "Service tables" in page
+    assert client.get("/api/activity").json()["active"][0]["client"] == "Alpha"

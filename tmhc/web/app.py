@@ -67,21 +67,6 @@ PRODUCT_INFO = OrderedDict((p.short, {"name": p.name, "rules": p.rules, "fill": 
                            for p in products.PRODUCTS.values())
 
 
-def report_sections(short: str) -> list[tuple[str, int]]:
-    """What a product's report covers: the settings sections of its rule pack and how
-    many rows each has (shown on the New report page)."""
-    try:
-        rules = yaml.safe_load(products.get(short).rules_file.read_text(encoding="utf-8")) or {}
-    except OSError:
-        return []
-    out: "OrderedDict[str, int]" = OrderedDict()
-    for part in ("server", "policy"):
-        for g in (rules.get(part) or {}).get("groups") or []:
-            head = re.sub(r"\s*[-\u2013]?\s*\{[^}]*\}.*$", "", str(g.get("heading") or "")).strip(" :>-") or "Settings"
-            n = sum(1 for r in g.get("rows") or [] if r.get("show", True) is not False)
-            if n:
-                out[head] = out.get(head, 0) + n
-    return list(out.items())
 PRODUCTS = [v["name"] for v in PRODUCT_INFO.values()]
 BUILD_RE = re.compile(r"\d+\.\d+\.\d+(\.\d+)?")
 # latest-build settings per product: (form/profile key, label, example)
@@ -440,8 +425,10 @@ def _pending_count(folder: Path) -> int:
 SETTINGS_EXT = (".docx", ".csv", ".xml", ".cmpolicy")      # step 2 uploads (screenshots, settings exports)
 
 
-def _job_row(folder: Path, state: dict) -> dict:
-    prof = _read_profile(folder)
+def _job_row(folder: Path, state: dict, prof: Optional[dict] = None) -> dict:
+    if prof is None:
+        prof = _read_profile(folder)
+    mtime = folder.stat().st_mtime
     st = client_status(folder, state)
     short = product_short(prof)
     return {"folder": folder, "job": folder.name, "client_dir": folder.parent.name,
@@ -450,7 +437,7 @@ def _job_row(folder: Path, state: dict) -> dict:
             "prepared_by": prof.get("prepared_by", ""),
             "check_date": prof.get("check_date", "") if prof.get("check_date") != "auto" else "",
             "status": st["status"], "detail": st["detail"], "pct": st.get("pct", 0),
-            "updated": _fmt_time(folder.stat().st_mtime), "mtime": folder.stat().st_mtime,
+            "updated": _fmt_time(mtime), "mtime": mtime,
             "outputs": _outputs(folder), "url": _job_url(folder), "pending": _pending_count(folder)}
 
 
@@ -579,28 +566,18 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     def index(request: Request, tab: str = "SEP"):
         c = cfg()
         tab = tab.upper() if tab.upper() in PRODUCT_INFO else "SEP"
-        jobs = _all_jobs(c["inbox"])
-        counts = {k: sum(1 for j in jobs if j["short"] == k) for k in PRODUCT_INFO}
-        rows = sorted((j for j in jobs if j["short"] == tab), key=lambda j: j["mtime"], reverse=True)
-        this_q = f"Q{(dt.date.today().month - 1) // 3 + 1} {dt.date.today().year}"
-        stats = {"clients": len(list(iter_clients(c["inbox"]))), "reports": len(jobs),
-                 "quarter": this_q, "this_quarter": sum(1 for j in jobs if j["quarter"] == this_q),
-                 "active": sum(1 for j in jobs if j["status"] in ("building", "queued")),
-                 "attention": sum(1 for j in jobs if j["status"] == "error" or
-                                  (j["status"] == "done" and j["pending"]))}
-        prod = {}
-        for k in PRODUCT_INFO:
-            mine = sorted((j for j in jobs if j["short"] == k), key=lambda j: j["mtime"], reverse=True)
-            prod[k] = {"count": len(mine), "done": sum(1 for j in mine if j["status"] == "done"),
-                       "building": sum(1 for j in mine if j["status"] in ("building", "queued")),
-                       "attention": sum(1 for j in mine if j["status"] == "error" or
-                                        (j["status"] == "done" and j["pending"])),
-                       "latest": mine[0] if mine else None}
-        hour = dt.datetime.now().hour
-        greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
-        return render(request, "index.html", rows=rows, tab=tab, tabs=PRODUCT_INFO, counts=counts, prod=prod,
-                      greeting=greeting,
-                      stats=stats, active="dashboard")
+        counts = dict.fromkeys(PRODUCT_INFO, 0)
+        rows = []
+        state = _load_state(c["inbox"])
+        for folder in iter_jobs(c["inbox"]):
+            profile = _read_profile(folder)
+            short = product_short(profile)
+            counts[short] += 1
+            if short == tab:
+                rows.append(_job_row(folder, state, profile))
+        rows.sort(key=lambda row: row["mtime"], reverse=True)
+        return render(request, "index.html", rows=rows, tab=tab, tabs=PRODUCT_INFO,
+                      counts=counts, active="dashboard")
 
     # ---------------- clients -----------------------------------------------
     @app.get("/clients", response_class=HTMLResponse)
@@ -658,14 +635,13 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
         names = sorted({x["name"] for x in _clients(c["inbox"], _all_jobs(c["inbox"]))}, key=str.lower)
         return dict(form=form, products=PRODUCTS, error=error, build_fields=BUILD_FIELDS, short=short,
                     info=PRODUCT_INFO, has_zip_password=bool(d.get("zip_password")), client_names=names,
-                    client=client, active="new", fixed_product=True, sections=report_sections(short))
+                    client=client, active="new", fixed_product=True)
 
     @app.get("/new", response_class=HTMLResponse)
     def new_page(request: Request, product: str = "", client: str = ""):
         c = cfg()
         if not product:                    # first: which report to make
-            return render(request, "new_pick.html", info=PRODUCT_INFO, client=client, active="new",
-                          sections={k: report_sections(k) for k in PRODUCT_INFO})
+            return render(request, "new_pick.html", info=PRODUCT_INFO, client=client, active="new")
         short = product_short(product)
         return render(request, "new.html", **_new_ctx(c, _new_form(c, short, client), short, None, client))
 
@@ -1072,25 +1048,33 @@ def create_app(config_path: Path = DEFAULT_CONFIG) -> FastAPI:
     @app.get("/api/activity")
     def activity():
         c = cfg()
-        jobs = _all_jobs(c["inbox"])
-        active = [j for j in jobs if j["status"] in ("building", "queued")]
-        active.sort(key=lambda j: (j["status"] != "building", j["mtime"]))
-        recent = []
-        now = dt.datetime.now()
         state = _load_state(c["inbox"])
-        for j in jobs:
-            at = (state.get(job_key(j["folder"])) or {}).get("at", "")
-            try:
-                age = (now - dt.datetime.fromisoformat(at)).total_seconds()
-            except ValueError:
-                continue
-            if j["status"] in ("done", "error") and age < 120:
-                recent.append({"key": job_key(j["folder"]), "client": j["client"], "short": j["short"],
-                               "quarter": j["quarter"], "status": j["status"], "url": j["url"]})
-        return {"active": [{"key": job_key(j["folder"]), "client": j["client"], "short": j["short"],
-                            "quarter": j["quarter"], "status": j["status"], "pct": j["pct"],
-                            "detail": j["detail"], "url": j["url"]} for j in active],
-                "recent": recent}
+        active, recent = [], []
+        now = dt.datetime.now()
+        for folder in iter_jobs(c["inbox"]):
+            st = client_status(folder, state)
+            busy = st["status"] in ("building", "queued")
+            if not busy:
+                if st["status"] not in ("done", "error"):
+                    continue
+                try:
+                    age = (now - dt.datetime.fromisoformat(st["at"])).total_seconds()
+                except (ValueError, TypeError):
+                    continue
+                if age >= 120:
+                    continue
+            # Polling needs neither download lists nor checklist counts.
+            profile = _read_profile(folder)
+            row = {"key": job_key(folder), "client": profile.get("client_name", folder.parent.name),
+                   "short": product_short(profile), "quarter": quarter_of(profile),
+                   "status": st["status"], "url": _job_url(folder)}
+            if busy:
+                row.update(pct=st["pct"], detail=st["detail"])
+                active.append((st["status"] != "building", folder.stat().st_mtime, row))
+            else:
+                recent.append(row)
+        active.sort(key=lambda item: item[:2])
+        return {"active": [item[2] for item in active], "recent": recent}
 
     @app.get("/api/r/{client}/{job}")
     def job_status(client: str, job: str):
